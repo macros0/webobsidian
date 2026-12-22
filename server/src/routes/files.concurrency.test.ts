@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import type { Server } from 'node:http';
-const { settings } = vi.hoisted(() => ({ settings: { vault: { path: '', allowedRoots: [] as string[], trash: '.trash' } } }));
+const { settings } = vi.hoisted(() => ({ settings: { vault: { path: '', allowedRoots: [] as string[], trash: '.trash', attachmentDir: 'attachments' } } }));
 vi.mock('../services/draftScopes.js',()=>({getDraftScope:async(root:string)=>'scope:'+root}));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => settings }));
 vi.mock('../middleware/auth.js', () => ({ requireAuth: (_q: unknown, _s: unknown, next: () => void) => next() }));
@@ -30,6 +30,33 @@ afterAll(async () => {
   await fs.rm(settings.vault.path, { recursive: true, force: true });
 });
 const write = (url: string, body: unknown, method = 'PUT') => fetch(base + url, {method, headers: {'content-type':'application/json'},body:JSON.stringify(body)});
+
+it.each([
+  '2.06_ZHCM_PA_ФС_СЭДО СФР v1.27.docx',
+  'café 📎.pdf',
+  'report.docx',
+])('preserves the filename of concurrent editor uploads: %s', async (filename) => {
+  const sourcePath = 'Заметки/Note.md';
+  const contents = ['first attachment', 'second attachment'];
+  const responses = await Promise.all(contents.map(content => {
+    const form = new FormData();
+    form.append('sourcePath', sourcePath);
+    form.append('file', new Blob([content]), filename);
+    return fetch(base + '/api/files/upload', { method: 'POST', body: form });
+  }));
+  expect(responses.map(response => response.status)).toEqual([200, 200]);
+  const uploads = await Promise.all(responses.map(response => response.json()));
+  const ext = path.posix.extname(filename);
+  const duplicate = `${filename.slice(0, -ext.length)}-1${ext}`;
+  expect(uploads.map(upload => upload.path)).toEqual(expect.arrayContaining([
+    `Заметки/attachments/${filename}`, `Заметки/attachments/${duplicate}`,
+  ]));
+  for (const [index, upload] of uploads.entries()) {
+    expect(decodeURIComponent(upload.relativePath)).toBe(upload.path.slice('Заметки/'.length));
+    expect(await fs.readFile(path.join(settings.vault.path, upload.path), 'utf8')).toBe(contents[index]);
+  }
+});
+
 it('serializes mixed browser/agent CAS requests and create-only writes', async () => {
   const responses = await Promise.all([
     write('/api/files/content', {path:'race.md',content:'browser',baseVersion:''}),

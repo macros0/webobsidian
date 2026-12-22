@@ -5,6 +5,7 @@ import { findNode } from '../lib/tree';
 import { api, type TreeNode } from '../lib/api';
 import Icon from './Icon';
 import { useVaultPreferences } from '../lib/vaultPreferences';
+import { writeVaultDragPaths } from '../lib/vaultDrag';
 
 function entryIcon(n: TreeNode): string {
   if (n.type === 'folder') return 'folder';
@@ -60,10 +61,7 @@ export default function FolderView({ path }: { path: string }) {
                 key={c.path}
                 className="folder-entry"
                 draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData('text/wo-path', c.path);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
+                onDragStart={(e) => writeVaultDragPaths(e.dataTransfer, c.path)}
                 onClick={() => openFile(c.path)}
                 title={c.path}
               >

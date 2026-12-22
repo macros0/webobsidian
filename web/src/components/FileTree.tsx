@@ -8,6 +8,7 @@ import Icon from './Icon';
 import { confirmDialog } from '../lib/confirm';
 import { displayChildren } from '../lib/attachments';
 import { useVaultPreferences } from '../lib/vaultPreferences';
+import { hasVaultDragPaths, readVaultDragPaths, writeVaultDragPaths } from '../lib/vaultDrag';
 
 /** Inline rename box shown in place of a tree row's name (Obsidian-style). */
 function RenameInput({ node, onDone }: { node: TreeNode; onDone: () => void }) {
@@ -84,7 +85,6 @@ function parentDir(path: string): string {
   return i < 0 ? '' : path.slice(0, i);
 }
 
-/** Parse the dragged path list from a drag event (multi-select aware). */
 /**
  * Paths being dragged. Browsers hide dataTransfer contents during `dragover` (only `drop` can read
  * them), but the drop-zone indicator has to know what is being dragged while hovering, so the
@@ -96,18 +96,6 @@ let activeDrag: string[] = [];
 type DropZone = 'before' | 'inside' | 'after';
 const dropClass = (z: DropZone | null) =>
   z === 'inside' ? 'drop-target' : z === 'before' ? 'drop-before' : z === 'after' ? 'drop-after' : '';
-
-function readDragPaths(e: React.DragEvent): string[] {
-  const multi = e.dataTransfer.getData('text/wo-paths');
-  if (multi) {
-    try {
-      const arr = JSON.parse(multi);
-      if (Array.isArray(arr)) return arr.filter((p): p is string => typeof p === 'string');
-    } catch { /* fall through to legacy single */ }
-  }
-  const single = e.dataTransfer.getData('text/wo-path');
-  return single ? [single] : [];
-}
 
 /** Move every path into targetDir ('' = vault root). Skips no-ops and self/descendant moves. */
 async function moveItemsTo(paths: string[], targetDir: string): Promise<void> {
@@ -387,9 +375,7 @@ function Node({ node, depth }: { node: TreeNode; depth: number }) {
     const paths = sel.includes(node.path) && sel.length > 1 ? sel : [node.path];
     if (!sel.includes(node.path)) { setSelected([node.path]); setSelectAnchor(node.path); }
     activeDrag = paths;
-    e.dataTransfer.setData('text/wo-paths', JSON.stringify(paths));
-    e.dataTransfer.setData('text/wo-path', node.path); // legacy single-path readers
-    e.dataTransfer.effectAllowed = 'move';
+    writeVaultDragPaths(e.dataTransfer, node.path, paths);
   };
   /**
    * Decide where a drop lands. Outside Manual mode (or when the dragged items are not siblings of
@@ -400,7 +386,7 @@ function Node({ node, depth }: { node: TreeNode; depth: number }) {
    */
   const computeZone = (e: React.DragEvent): DropZone => {
     if (treeSort !== 'manual') return 'inside';
-    const dragged = pruneDescendants(activeDrag.length ? activeDrag : readDragPaths(e));
+    const dragged = pruneDescendants(activeDrag.length ? activeDrag : readVaultDragPaths(e.dataTransfer));
     const parent = parentDir(node.path);
     const siblings = dragged.length > 0 && !dragged.includes(node.path) && dragged.every((p) => parentDir(p) === parent);
     if (!siblings) return 'inside';
@@ -416,6 +402,7 @@ function Node({ node, depth }: { node: TreeNode; depth: number }) {
   };
   const onDragOverRow = (e: React.DragEvent) => {
     e.preventDefault();
+    if (hasVaultDragPaths(e.dataTransfer)) e.dataTransfer.dropEffect = 'move';
     setDropZone(computeZone(e));
   };
   const onDrop = async (e: React.DragEvent) => {
@@ -423,7 +410,7 @@ function Node({ node, depth }: { node: TreeNode; depth: number }) {
     e.stopPropagation();
     const zone = computeZone(e);
     setDropZone(null);
-    const dragged = pruneDescendants(readDragPaths(e));
+    const dragged = pruneDescendants(readVaultDragPaths(e.dataTransfer));
     activeDrag = [];
     if (zone === 'before' || zone === 'after') {
       const targetParent = parentDir(node.path);
@@ -699,7 +686,7 @@ export default function FileTree() {
 
   const onRootDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    const dragged = pruneDescendants(readDragPaths(e));
+    const dragged = pruneDescendants(readVaultDragPaths(e.dataTransfer));
     activeDrag = [];
     // Manual mode: root-level items dropped on the empty area go to the end of the root order.
     if (treeSort === 'manual' && dragged.length > 0 && dragged.every((p) => !p.includes('/'))) {
@@ -767,7 +754,10 @@ export default function FileTree() {
     );
   return (
     <div
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (hasVaultDragPaths(e.dataTransfer)) e.dataTransfer.dropEffect = 'move';
+      }}
       onDrop={onRootDrop}
       onContextMenu={onRootContext}
       // Click on the empty area below the rows clears the selection.

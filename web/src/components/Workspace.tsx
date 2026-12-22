@@ -22,6 +22,14 @@ import { editorFind, getActiveEditor } from '../lib/activeEditor';
 import { triggerAddProperty } from '../lib/livePreview';
 import { pathToUrl } from '../lib/urlsync';
 import { fileViewKind, extLabel } from '../lib/media';
+import { EditorView } from '@codemirror/view';
+import { hasVaultDragPaths, readVaultDragPaths } from '../lib/vaultDrag';
+
+function isCurrentNoteTarget(view: EditorView, path: string, doc: EditorView['state']['doc']): boolean {
+  const state = useStore.getState();
+  return state.activePath === path && !state.locked && state.viewMode !== 'reading'
+    && view.dom.isConnected && !view.state.readOnly && view.state.doc === doc;
+}
 
 function EditorPane() {
   const languageRevision = useLanguage().revision;
@@ -114,8 +122,6 @@ export default function Workspace() {
   const splitCodeResult=useStore(s=>s.splitCodeFileResult);
   const splitLanguage=splitPath?resolveCodeLanguage(splitPath,codeSettings):null;
   const closeSplit = useStore((s) => s.closeSplit);
-  const content = useStore((s) => s.content);
-  const setContent = useStore((s) => s.setContent);
   const notify = useStore((s) => s.notify);
   const toggleLeft = useStore((s) => s.toggleLeft);
   const toggleRight = useStore((s) => s.toggleRight);
@@ -309,54 +315,89 @@ export default function Workspace() {
   };
 
   // The server selects the Obsidian attachment folder and returns a relative URL.
-  const handleFiles = async (files: FileList | File[]) => {
-    const isNote = !!activePath && /\.(md|markdown)$/i.test(activePath);
-    const uploadView = getActiveEditor();
-    let uploadDoc = uploadView?.state.doc;
-    let uploadSelection = uploadView?.state.selection;
-    const uploadPath = activePath;
-    let text = content;
-    for (const file of Array.from(files)) {
-      if (!file.type.startsWith('image/')) continue;
+  const handleFiles = async (files: File[], view: EditorView, range: { from: number; to: number }, userEvent: 'input.paste' | 'input.drop') => {
+    const uploadPath = useStore.getState().activePath;
+    if (!uploadPath || !/\.(md|markdown)$/i.test(uploadPath)) return;
+    let uploadDoc = view.state.doc;
+    let { from, to } = range;
+    const isCurrent = () => isCurrentNoteTarget(view, uploadPath, uploadDoc);
+    for (const file of files) {
+      if (!isCurrent()) break;
       try {
         const { values: preferences } = await getVaultPreferences();
-        if (useStore.getState().activePath !== uploadPath || uploadView?.state.readOnly) continue;
-        const { path } = await api.upload(file, undefined, uploadPath ?? '');
-        const md = formatInternalLink({ sourcePath: uploadPath, targetPath: path, embed: true, preferences, knownPaths: treeFilePaths(useStore.getState().tree) });
-        if(useStore.getState().activePath!==uploadPath || (uploadView && (uploadView!==getActiveEditor() || uploadView.state.readOnly || uploadView.state.doc!==uploadDoc))) {notify(uiText("webobsidian.uploaded-07ff78")+path+uiText("webobsidian.-document-changed-insert-the-link-manually-0eb16a"));continue;}
-        const ed = isNote ? uploadView : null;
-        if (ed) {
-          const { from, to } = (uploadSelection ?? ed.state.selection).main;
-          ed.dispatch({ changes: { from, to, insert: `${md}\n` }, selection: { anchor: from + md.length + 1 }, userEvent: 'input.paste' });
-          uploadDoc=ed.state.doc; uploadSelection=ed.state.selection;
-        } else {
-          text += `\n${md}\n`;
-          setContent(text);
+        if (!isCurrent()) break;
+        const { path } = await api.upload(file, undefined, uploadPath);
+        if (!isCurrent()) {
+          notify(uiText("webobsidian.uploaded-07ff78") + path + uiText("webobsidian.-document-changed-insert-the-link-manually-0eb16a"));
+          break;
         }
+        const embed = file.type.startsWith('image/');
+        const md = formatInternalLink({ sourcePath: uploadPath, targetPath: path, embed, label: embed ? undefined : file.name, preferences, knownPaths: treeFilePaths(useStore.getState().tree) });
+        const insert = `${md}\n`;
+        view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent });
+        uploadDoc = view.state.doc;
+        from = to = from + insert.length;
         notify(uiText("webobsidian.inserted-value0-dac12f", {value0: path}));
-      } catch (e: any) {
-        notify(e.message);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : String(error));
       }
     }
   };
 
+  const handleVaultPaths = async (paths: string[], view: EditorView, position: number) => {
+    const sourcePath = useStore.getState().activePath;
+    const doc = view.state.doc;
+    if (!sourcePath || !isCurrentNoteTarget(view, sourcePath, doc)) return;
+    try {
+      const { values: preferences } = await getVaultPreferences();
+      if (!isCurrentNoteTarget(view, sourcePath, doc)) return;
+      const knownPaths = treeFilePaths(useStore.getState().tree);
+      const known = new Set(knownPaths);
+      const targets = [...new Set(paths)].filter(path => known.has(path));
+      if (!targets.length) return;
+      const links = targets.map(targetPath => formatInternalLink({ sourcePath, targetPath, preferences, knownPaths }));
+      const insert = links.join('\n') + '\n';
+      view.dispatch({ changes: { from: position, insert }, selection: { anchor: position + insert.length }, userEvent: 'input.drop' });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    }
+  };
+
   const onPaste = (e: React.ClipboardEvent) => {
-    if (e.defaultPrevented || getActiveEditor()?.state.readOnly) return;
+    const view = getActiveEditor();
+    if (e.defaultPrevented || !isMd || !view || view.state.readOnly || !view.dom.closest('.main-pane')) return;
     const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
     if (imgs.length) {
       e.preventDefault();
-      handleFiles(imgs);
+      void handleFiles(imgs, view, view.state.selection.main, 'input.paste');
     }
   };
   const onDrop = (e: React.DragEvent) => {
-    if (e.dataTransfer.files.length) {
-      e.preventDefault();
-      handleFiles(e.dataTransfer.files);
+    const files = Array.from(e.dataTransfer.files);
+    const paths = readVaultDragPaths(e.dataTransfer);
+    if (!files.length && (!paths.length || !isMd)) return;
+    // CodeMirror's default file drop reads file contents as text. Claim uploads
+    // and vault paths during capture, before the editor sees the event.
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isMd || !(e.target instanceof Element)) return;
+    const editor = e.target.closest('.main-pane')?.querySelector<HTMLElement>('.cm-editor');
+    const view = editor ? EditorView.findFromDOM(editor) : null;
+    if (!view || view.state.readOnly) return;
+    const position = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+    view.focus();
+    if (files.length) void handleFiles(files, view, { from: position, to: position }, 'input.drop');
+    else void handleVaultPaths(paths, view, position);
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (isMd && e.target instanceof Element && e.target.closest('.main-pane') && (hasVaultDragPaths(e.dataTransfer) || e.dataTransfer.types.includes('Files'))) {
+      e.dataTransfer.dropEffect = locked || viewMode === 'reading' ? 'none' : 'copy';
     }
   };
 
   return (
-    <div className="workspace" onPaste={onPaste} onDrop={onDrop} onDragOver={(e) => e.preventDefault()}>
+    <div className="workspace" onPaste={onPaste} onDropCapture={onDrop} onDragOver={onDragOver}>
       <div className="tab-bar">
         <span
           className="tab-new tab-ctl"

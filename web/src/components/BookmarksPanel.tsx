@@ -1,6 +1,7 @@
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
 import { useStore, type ContextMenuItem } from '../lib/store';
 import { pathToUrl } from '../lib/urlsync';
+import { writeVaultDragPaths } from '../lib/vaultDrag';
 import Icon from './Icon';
 
 export default function BookmarksPanel() {
@@ -35,8 +36,7 @@ export default function BookmarksPanel() {
   // Drag a row onto a folder in the file tree to move the underlying file
   // (FileTree's onDrop reads this same `text/wo-path` payload).
   const onDragStart = (e: React.DragEvent, path: string) => {
-    e.dataTransfer.setData('text/wo-path', path);
-    e.dataTransfer.effectAllowed = 'move';
+    writeVaultDragPaths(e.dataTransfer, path);
   };
 
   const showMenu = (e: React.MouseEvent, path: string, kind: 'bookmark' | 'recent') => {
