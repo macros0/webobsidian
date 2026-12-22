@@ -1,18 +1,19 @@
-// Guard every nested lockfile copy against the advisories remediated in October 2026.
+// Guard every nested lockfile copy against remediated dependency advisories.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const floors = {
   '@simple-git/argv-parser': '2.0.1', 'simple-git': '4.0.2',
   dompurify: '3.4.17', 'proxy-addr': '2.0.8', 'shell-quote': '1.11.0',
-  tar: '7.5.22', tinypool: '2.1.2', vitest: '4.1.12', concurrently: '9.2.5',
+  tar: '8.0.2', tinypool: '2.1.2', vitest: '4.1.12', concurrently: '9.2.5',
   '@modelcontextprotocol/sdk': '1.32.0', 'body-parser': '1.20.9',
   browserslist: '4.29.5', electron: '42.11.16', 'extract-zip': null,
-  multer: '2.5.0', vite: '6.4.5', zod: '4.6.6',
-  '@hono/node-server': '2.1.3', hono: '4.13.11', 'fast-uri': '3.1.9',
+  multer: '2.5.0', vite: '6.4.6', zod: '4.6.6',
+  '@hono/node-server': '2.1.6', hono: '4.13.16', 'fast-uri': '3.1.9',
   'ip-address': '10.7.4', qs: '6.16.1', esbuild: '0.25.0',
   katex: '0.18.2', mermaid: '12.2.0',
-  minimatch: '11.0.1', '@electron/asar': '4.3.1', '@electron/universal': '3.0.6', glob: '7.2.3',
+  minimatch: '11.0.10', '@electron/asar': '4.3.1', '@electron/universal': '3.0.6', glob: '7.2.3',
+  'cross-spawn': '7.1.1', 'hast-util-raw': '9.2.2', parse5: '8.1.1', plist: '5.0.1', semver: '5.7.3', ws: '8.23.0',
 };
 const compare = (actual, minimum) => {
   assert.match(actual, /^\d+\.\d+\.\d+$/, `Unexpected dependency version: ${actual}`);
@@ -39,8 +40,12 @@ for (const [location, entry] of Object.entries(lock.packages)) {
     const vulnerableFastUri4 = name === 'fast-uri' && entry.version.startsWith('4.')
       && compare(entry.version, '4.2.3') < 0;
     const vulnerableModernGlob = name === 'glob' && compare(entry.version, '9.0.0') >= 0
-      && compare(entry.version, '14.0.2') < 0;
-    if (compare(entry.version, minimum) < 0 || vulnerableNextMajor || vulnerableBodyParser2 || vulnerableFastUri4 || vulnerableModernGlob) {
+      && compare(entry.version, '14.0.6') < 0;
+    const vulnerableSemver = name === 'semver' && (
+      (entry.version.startsWith('6.') && compare(entry.version, '6.3.2') < 0) ||
+      (entry.version.startsWith('7.') && compare(entry.version, '7.8.6') < 0)
+    );
+    if (compare(entry.version, minimum) < 0 || vulnerableNextMajor || vulnerableBodyParser2 || vulnerableFastUri4 || vulnerableModernGlob || vulnerableSemver) {
       failures.push(`${location}: ${entry.version} (minimum secure baseline ${minimum})`);
     }
   }
