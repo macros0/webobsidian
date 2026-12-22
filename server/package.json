@@ -30,7 +30,7 @@
     "remark-rehype": "^11.1.2",
     "simple-git": "^4.0.2",
     "unified": "^11.0.5",
-    "ws": "^8.18.0",
+    "ws": "^8.23.0",
     "zod": "^4.6.7",
     "@webobsidian/mcp-server": "0.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2"

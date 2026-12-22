@@ -54,7 +54,14 @@ filesRouter.use(
   }),
 );
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 512 * 1024 * 1024 } });
+// Browser FormData sends filenames in UTF-8. Multer defaults to Latin-1 for
+// multipart header parameters, and its current type declarations omit this option.
+const uploadOptions: multer.Options & { defParamCharset: string } = {
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 512 * 1024 * 1024 },
+  defParamCharset: 'utf8',
+};
+const upload = multer(uploadOptions);
 
 const isMd = (p: string) => /\.(md|markdown)$/i.test(p);
 
