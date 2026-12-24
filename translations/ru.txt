@@ -3925,3 +3925,243 @@ translation=Сравнить изменения
 [webobsidian.external-reload]
 original=Reload note
 translation=Обновить статью
+
+[canvas.invalid]
+original=Canvas cannot be edited. Check the source below.
+translation=Доску нельзя редактировать. Проверьте исходный текст ниже.
+
+[canvas.source]
+original=Canvas source
+translation=Исходный текст доски
+
+[canvas.style]
+original=Canvas style and connections
+translation=Оформление и связи
+
+[canvas.styles]
+original=Card styles
+translation=Оформление карточек
+
+[canvas.connections]
+original=Connection tools
+translation=Инструменты связей
+
+[canvas.shape]
+original=Shape
+translation=Форма
+
+[canvas.rectangle]
+original=Rectangle
+translation=Прямоугольник
+
+[canvas.pill]
+original=Pill
+translation=Капсула
+
+[canvas.diamond]
+original=Diamond
+translation=Ромб
+
+[canvas.parallelogram]
+original=Parallelogram
+translation=Параллелограмм
+
+[canvas.circle]
+original=Circle
+translation=Круг
+
+[canvas.predefined-process]
+original=Predefined process
+translation=Предопределённый процесс
+
+[canvas.document]
+original=Document
+translation=Документ
+
+[canvas.database]
+original=Database
+translation=База данных
+
+[canvas.border]
+original=Border
+translation=Рамка
+
+[canvas.solid]
+original=Solid
+translation=Сплошная
+
+[canvas.dashed]
+original=Dashed
+translation=Штриховая
+
+[canvas.dotted]
+original=Dotted
+translation=Точечная
+
+[canvas.invisible]
+original=Invisible
+translation=Невидимая
+
+[canvas.textAlign]
+original=Text alignment
+translation=Выравнивание текста
+
+[canvas.left]
+original=Left
+translation=Слева
+
+[canvas.center]
+original=Center
+translation=По центру
+
+[canvas.right]
+original=Right
+translation=Справа
+
+[canvas.dynamicHeight]
+original=Automatic height
+translation=Автовысота
+
+[canvas.ratio]
+original=Lock aspect ratio
+translation=Сохранять пропорции
+
+[canvas.template]
+original=Template name
+translation=Имя шаблона
+
+[canvas.save]
+original=Save
+translation=Сохранить
+
+[canvas.path]
+original=Line
+translation=Линия
+
+[canvas.arrow]
+original=Arrowhead
+translation=Наконечник
+
+[canvas.pathfindingMethod]
+original=Routing
+translation=Маршрут
+
+[canvas.long-dashed]
+original=Long dashes
+translation=Длинные штрихи
+
+[canvas.short-dashed]
+original=Short dashes
+translation=Короткие штрихи
+
+[canvas.triangle]
+original=Triangle
+translation=Треугольник
+
+[canvas.triangle-outline]
+original=Outlined triangle
+translation=Контурный треугольник
+
+[canvas.thin-triangle]
+original=Open triangle
+translation=Открытый треугольник
+
+[canvas.halved-triangle]
+original=Half triangle
+translation=Половина треугольника
+
+[canvas.diamond-outline]
+original=Outlined diamond
+translation=Контурный ромб
+
+[canvas.circle-outline]
+original=Outlined circle
+translation=Контурный круг
+
+[canvas.blunt]
+original=Bar
+translation=Черта
+
+[canvas.bezier]
+original=Curve
+translation=Кривая
+
+[canvas.direct]
+original=Straight
+translation=Прямая
+
+[canvas.square]
+original=Right angles
+translation=Прямые углы
+
+[canvas.a-star]
+original=Avoid obstacles (A*)
+translation=Обход препятствий (A*)
+
+[canvas.fromFloating]
+original=Floating start
+translation=Плавающее начало
+
+[canvas.toFloating]
+original=Floating end
+translation=Плавающий конец
+
+[canvas.reverse]
+original=Reverse connection
+translation=Развернуть связь
+
+[canvas.incoming]
+original=Select incoming
+translation=Выбрать входящие
+
+[canvas.outgoing]
+original=Select outgoing
+translation=Выбрать исходящие
+
+[canvas.both]
+original=Select connected edges
+translation=Выбрать все связи карточек
+
+[canvas.storage]
+original=Canvas settings unavailable
+translation=Настройки Canvas недоступны
+
+[canvas.snap]
+original=Snap to grid
+translation=Привязка к сетке
+
+[canvas.textWidth]
+original=Text card width
+translation=Ширина текстовой карточки
+
+[canvas.textHeight]
+original=Text card height
+translation=Высота текстовой карточки
+
+[canvas.fileWidth]
+original=File card width
+translation=Ширина карточки файла
+
+[canvas.fileHeight]
+original=File card height
+translation=Высота карточки файла
+
+[canvas.grid]
+original=Grid spacing
+translation=Шаг сетки
+
+[canvas.colors]
+original=Custom colors
+translation=Свои цвета
+
+[canvas.select]
+original=Select a card or connection first.
+translation=Сначала выделите карточку или связь.
+
+[canvas.json]
+original=Invalid JSON.
+translation=Ошибка синтаксиса JSON.
+
+[canvas.schema]
+original=Invalid card, connection or document fields.
+translation=Проверьте поля карточек, связей и документа.

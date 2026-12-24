@@ -105,7 +105,7 @@ window.run = async () => {
   const menu = host.querySelector('.canvas-menu');
   check(menu?.querySelector('[title="Edit"]'), 'selection toolbar includes the native Edit action');
   check(JSON.stringify([...menu.querySelectorAll('.canvas-menu-row button')].map(button => button.title)) ===
-    JSON.stringify(['Remove','Set color','Zoom to selection','Edit']), 'single text selection shows the four native actions');
+    JSON.stringify(['Remove','Canvas style and connections','Set color','Zoom to selection','Edit']), 'single text selection includes styles and the original actions');
   check(menu.querySelector('.canvas-menu-row').getBoundingClientRect().height === 34, 'native compact toolbar height');
   menu.querySelector('[title="Zoom to selection"]').click();
   await wait();

@@ -1,0 +1,82 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseCanvas, serializeCanvas, readCanvas} from '../src/lib/canvas';
+
+const node = {id:'a', type:'text', text:'Решение', x:0, y:0, width:120, height:90,
+  styleAttributes:{shape:'diamond', custom:[1,2]}, extra:{flag:true}};
+const board = {metadata:{version:'1.0-1.0', startNode:'a', frontmatter:{tags:['тест']}}, custom:true,
+  nodes:[node],edges:[{id:'e',fromNode:'a',toNode:'a',styleAttributes:{custom:'x'}}]};
+
+test('preserves extensions and missing optional arrays',()=>{
+  for (const input of [board,{metadata:board.metadata},{nodes:[node]}]) {
+    assert.deepEqual(JSON.parse(serializeCanvas({...parseCanvas(JSON.stringify(input))})),input);
+  }
+});
+test('rejects unsafe editor inputs',()=>{
+  for(const raw of ['{','{}','null','{"nodes":null}','{"nodes":[],"unknown":9007199254740993}',JSON.stringify({nodes:[node,node]}),
+    JSON.stringify({nodes:[{...node,width:-1}]}),JSON.stringify({nodes:[{...node,type:'future'}]})]){
+    assert.throws(()=>readCanvas(raw));
+  }
+});
+
+test('draft recovery and conflict validation preserve advanced fields',async()=>{
+  const {DocumentSession}=await import('../src/lib/drafts/session');
+  const {validateConflictResult}=await import('../src/lib/conflicts');
+  let draft='';
+  const session=new DocumentSession({path:'test.canvas',scopeId:'test',writerId:'one',content:JSON.stringify(board),version:'v1'},{
+    put:async record=>{draft=record.content;},remove:async()=>true,write:async()=>({version:'v2'}),
+  });
+  const updated=readCanvas(session.content);
+  updated.nodes[0]={...node,text:'Изменено'};
+  session.edit(serializeCanvas(updated));
+  await session.flush();
+  validateConflictResult('test.canvas',draft);
+  assert.deepEqual(readCanvas(draft),updated);
+  session.dispose();
+});
+
+import {route, edgeAnchors, outline, shapes, arrows, marker} from '../../server/src/services/canvasGeometry';
+test('all shapes and markers have distinct geometry',()=>{
+  assert.equal(new Set(shapes.map(shape=>JSON.stringify(outline({...node,styleAttributes:{shape}})))).size,8);
+  assert.equal(new Set(arrows.map(arrow=>JSON.stringify(marker(arrow)))).size,9);
+});
+test('public renderer honors alignment and only known styles',async()=>{
+  const {renderCanvasHtml}=await import('../../server/src/services/rendercanvas');
+  const html=await renderCanvasHtml(JSON.stringify({
+    nodes:[{...node,textAlign:'right',styleAttributes:{shape:'diamond',textAlign:'center'},color:'red;position:fixed'},
+      {...node,id:'b',x:400,styleAttributes:{shape:'bad" onclick="alert(1)'}}],
+    edges:[{...board.edges[0],toNode:'b',label:'<b>test</b>',styleAttributes:{path:'short-dashed',arrow:'blunt',pathfindingMethod:'direct'}}],
+  }),()=>'',{renderText:async()=>''});
+  assert.match(html,/canvas-shape-diamond/);
+  assert.match(html,/text-align:center/);
+  assert.match(html,/stroke-dasharray="6 4"/);
+  assert.match(html,/marker-end="url\(#cv-blunt\)"/);
+  assert.match(html,/&lt;b&gt;test&lt;\/b&gt;/);
+  assert.doesNotMatch(html,/onclick|position:fixed/);
+});
+test('Russian pack covers the Canvas controls',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {parseLanguagePack}=await import('../src/lib/i18n/pack');
+  const {catalog}=await import('../src/lib/i18n/catalog');
+  const pack=parseLanguagePack(await readFile(new URL('../../translations/ru.txt',import.meta.url),'utf8'));
+  for(const key of Object.keys(catalog).filter(k=>k.startsWith('canvas.'))) assert.ok(pack.translations[key],key);
+});
+test('floating side moves independently of fixed end',()=>{
+  const edge={fromSide:'left',fromFloating:true,toSide:'top'} as const;
+  const right=edgeAnchors(edge,node,{...node,x:400});
+  const left=edgeAnchors(edge,node,{...node,x:-400});
+  assert.equal(right.fromSide,'right');
+  assert.equal(left.fromSide,'left');
+  assert.equal(right.toSide,'top');
+  assert.equal(left.toSide,'top');
+});
+test('A* avoids an intervening card and preserves the style on fallback',()=>{
+  const edge={fromSide:'right',toSide:'left',styleAttributes:{pathfindingMethod:'a-star'}} as const;
+  const target={...node,x:500};
+  const obstacle={...node,x:220,y:-20,height:140};
+  const path=route(edge,node,target,[node,target,obstacle]);
+  assert.ok(path.mid.y<=-20 || path.mid.y>=120,path.d);
+  const blocked=route(edge,node,target,[node,target,{...obstacle,x:130}]);
+  assert.equal(blocked.d,route(edge,node,target,[],true).d);
+  assert.equal(edge.styleAttributes.pathfindingMethod,'a-star');
+});

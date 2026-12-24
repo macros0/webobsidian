@@ -1,3 +1,4 @@
+import {readCanvas} from './canvas';
 import {loadDraftScope,draftScopeEpoch,assertDraftScope} from './store';
 import { api, ApiError } from './api';
 import { putDraft, deleteDraftIfRevision } from './drafts/storage';
@@ -11,9 +12,9 @@ export interface ConflictSession {
     resultRevision: number;
     recovery: DraftRecord;
 }
-export function validateConflictResult(path: string, content: string) { if (!/\.canvas$/i.test(path))
-    return; const parsed = JSON.parse(content); if (!parsed || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges))
-    throw new Error('Canvas requires nodes and edges arrays'); }
+export function validateConflictResult(path: string, content: string) {
+    if (/\.canvas$/i.test(path)) readCanvas(content);
+}
 export function canDiff(content: string) { return new TextEncoder().encode(content).length <= 1024 * 1024 && content.split('\n').length <= 20000; }
 export async function loadConflict(source: DraftRecord): Promise<ConflictSession> {
     const epoch=draftScopeEpoch();const scope=await loadDraftScope();assertDraftScope(source.scopeId,epoch);

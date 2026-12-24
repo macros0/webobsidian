@@ -1,7 +1,7 @@
-import {parseCanvas,nodesBBox,sideAnchor,autoSides,edgePath,PRESET_COLORS,type CanvasNode,type CanvasSide} from './canvas';
+import {outline,route,lineStyle} from '../../../server/src/services/canvasGeometry';
+import {parseCanvas,nodesBBox,PRESET_COLORS,type CanvasNode} from './canvas';
 
 const cleanups=new WeakMap<HTMLElement,()=>void>();
-const sides=new Set<CanvasSide>(['left','right','top','bottom']);
 const color=(value?:string)=>value&&PRESET_COLORS[value]||value&&/^#[\da-f]{6}$/i.test(value)&&value||'var(--text-muted)';
 const svgElement=<K extends keyof SVGElementTagNameMap>(name:K,attrs:Record<string,string|number>)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -17,7 +17,11 @@ function minimap(raw:string):SVGSVGElement{
   const pad=Math.max(bounds.width,bounds.height)*.05;
   const svg=svgElement('svg',{class:'canvas-minimap',viewBox:`${bounds.x-pad} ${bounds.y-pad} ${bounds.width+pad*2} ${bounds.height+pad*2}`,role:'img','aria-label':'Canvas preview'});
   const rect=(n:CanvasNode)=>{
-    const el=svgElement('rect',{x:n.x,y:n.y,width:n.width,height:n.height,rx:20,ry:20});
+    const form=outline(n);
+    if(form.border==='invisible') return;
+    const el=form.shape==='rectangle' ? svgElement('rect',{x:n.x,y:n.y,width:n.width,height:n.height,rx:20,ry:20})
+      : svgElement('path',{class:'canvas-minimap-shape',d:form.path,transform:`translate(${n.x} ${n.y})`});
+    if(form.dash) el.setAttribute('stroke-dasharray',form.dash);
     el.style.fill=color(n.color);el.style.stroke=color(n.color);svg.append(el);
   };
   nodes.filter(n=>n.type==='group').forEach(rect);
@@ -25,8 +29,9 @@ function minimap(raw:string):SVGSVGElement{
   for(const edge of data.edges){
     if(!edge)continue;
     const from=byId.get(edge.fromNode),to=byId.get(edge.toNode);if(!from||!to)continue;
-    const auto=autoSides(from,to),fromSide=edge.fromSide&&sides.has(edge.fromSide)?edge.fromSide:auto.from,toSide=edge.toSide&&sides.has(edge.toSide)?edge.toSide:auto.to;
-    const line=svgElement('path',{d:edgePath(sideAnchor(from,fromSide),fromSide,sideAnchor(to,toSide),toSide).d});
+    const line=svgElement('path',{d:route(edge,from,to,nodes).d});
+    const dash=lineStyle(edge).dash;
+    if(dash) line.setAttribute('stroke-dasharray',dash);
     line.style.stroke=color(edge.color);svg.append(line);
   }
   nodes.filter(n=>n.type!=='group').forEach(rect);

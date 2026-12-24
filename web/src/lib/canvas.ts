@@ -1,8 +1,6 @@
-/**
- * JSON Canvas — the open file format Obsidian Canvas uses (jsoncanvas.org).
- * A `.canvas` file is `{ "nodes": [...], "edges": [...] }`. We read/write it
- * verbatim so canvases stay round-trip compatible with the Obsidian app.
- */
+/** JSON Canvas and Advanced JSON Canvas share the same node and edge arrays. */
+import {anchor as sideAnchor} from '../../../server/src/services/canvasGeometry';
+export {sideAnchor};
 
 export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
 export type CanvasEnd = 'none' | 'arrow';
@@ -10,6 +8,10 @@ export type CanvasEnd = 'none' | 'arrow';
 export type CanvasColor = string;
 
 interface NodeBase {
+  styleAttributes?: Record<string, unknown>;
+  dynamicHeight?: boolean;
+  ratio?: number;
+  zIndex?: number;
   id: string;
   x: number;
   y: number;
@@ -43,6 +45,9 @@ export interface GroupNode extends NodeBase {
 export type CanvasNode = TextNode | FileNode | LinkNode | GroupNode;
 
 export interface CanvasEdge {
+  styleAttributes?: Record<string, unknown>;
+  fromFloating?: boolean;
+  toFloating?: boolean;
   id: string;
   fromNode: string;
   fromSide?: CanvasSide;
@@ -54,29 +59,78 @@ export interface CanvasEdge {
   label?: string;
 }
 
+const omitted = Symbol('optional canvas arrays');
 export interface CanvasData {
+  [omitted]?:Set<string>;
+  metadata?: {version?: string; startNode?: string; [key: string]: unknown};
+  [key: string]: unknown;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
 }
 
 export const EMPTY_CANVAS: CanvasData = { nodes: [], edges: [] };
 
-/** Parse a `.canvas` string; always returns a valid (possibly empty) canvas. */
-export function parseCanvas(raw: string): CanvasData {
-  if (!raw || !raw.trim()) return { nodes: [], edges: [] };
-  try {
-    const obj = JSON.parse(raw);
-    const nodes = Array.isArray(obj?.nodes) ? (obj.nodes as CanvasNode[]) : [];
-    const edges = Array.isArray(obj?.edges) ? (obj.edges as CanvasEdge[]) : [];
-    return { nodes, edges };
-  } catch {
-    return { nodes: [], edges: [] };
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+export function readCanvas(raw: string): CanvasData {
+  const doc = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  // Check arbitrary metadata iteratively so deeply nested extensions stay readable.
+  const pending:unknown[]=[doc];
+  while(pending.length) {
+    const value=pending.pop();
+    if (typeof value==='number' && (!Number.isFinite(value) || Number.isInteger(value) && !Number.isSafeInteger(value))) {
+      throw Error('Unsafe number');
+    }
+    if (value && typeof value==='object') {
+      for (const field of Object.values(value)) pending.push(field);
+    }
   }
+  if (!isObject(doc) || !['nodes','edges','metadata'].some(key => Object.hasOwn(doc,key)) ||
+      ('metadata' in doc && !isObject(doc.metadata))) throw Error('Invalid canvas');
+  const ids = new Set<string>();
+  for (const key of ['nodes','edges'] as const) {
+    if (!(key in doc)) continue;
+    const items = doc[key];
+    if (!Array.isArray(items)) throw Error(key);
+    for (const item of items) {
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
+          ('styleAttributes' in item && !isObject(item.styleAttributes))) throw Error(key);
+      ids.add(item.id);
+      if ('color' in item && typeof item.color!=='string') throw Error(key);
+      if (key === 'edges') {
+        if ('label' in item && typeof item.label!=='string') throw Error(key);
+        if (typeof item.fromNode !== 'string' || typeof item.toNode !== 'string' ||
+            [item.fromSide,item.toSide].some(side => side !== undefined && !['top','right','bottom','left'].includes(String(side)))) throw Error(key);
+        continue;
+      }
+      if (![item.x,item.y,item.width,item.height].every(Number.isFinite) ||
+          Number(item.width) <= 0 || Number(item.height) <= 0) throw Error(key);
+      if ('label' in item && typeof item.label!=='string') throw Error(key);
+      const field = item.type === 'text' ? 'text' : item.type === 'file' ? 'file' : item.type === 'link' ? 'url' : null;
+      if (field ? typeof item[field] !== 'string' : item.type !== 'group') throw Error(key);
+    }
+  }
+  // Preserve the absence of optional arrays, including after object spreads.
+  const missing=new Set<string>();
+  for (const key of ['nodes','edges']) {
+    if (!(key in doc)) {missing.add(key);doc[key]=[];}
+  }
+  if(missing.size) Object.assign(doc,{[omitted]:missing});
+  return doc as CanvasData;
 }
 
-/** Serialize to the pretty-printed JSON Obsidian writes (tab indent). */
+/** Read-only previews can safely fall back to an empty diagram. */
+export function parseCanvas(raw: string): CanvasData {
+  try { return readCanvas(raw); } catch { return { nodes: [], edges: [] }; }
+}
+
 export function serializeCanvas(data: CanvasData): string {
-  return JSON.stringify({ nodes: data.nodes, edges: data.edges }, null, '\t');
+  const result={...data};
+  for (const key of ['nodes','edges'] as const) {
+    if (!data[key]?.length && data[omitted]?.has(key)) delete (result as Partial<CanvasData>)[key];
+  }
+  return JSON.stringify(result, null, '\t');
 }
 
 /** 16-hex-char id, same shape Obsidian generates. `seed` keeps it deterministic. */
@@ -104,7 +158,7 @@ export const PRESET_COLORS: Record<string, string> = {
 export function resolveColor(color?: CanvasColor): string | null {
   if (!color) return null;
   if (PRESET_COLORS[color]) return PRESET_COLORS[color];
-  return color; // hex / css color
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : null;
 }
 
 export interface Rect {
@@ -125,111 +179,6 @@ export function nodesBBox(nodes: CanvasNode[]): Rect | null {
     maxY = Math.max(maxY, n.y + n.height);
   }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-/** The anchor point (canvas coords) on a given side of a node rect. */
-export function sideAnchor(n: Rect, side: CanvasSide): { x: number; y: number } {
-  switch (side) {
-    case 'top': return { x: n.x + n.width / 2, y: n.y };
-    case 'bottom': return { x: n.x + n.width / 2, y: n.y + n.height };
-    case 'left': return { x: n.x, y: n.y + n.height / 2 };
-    case 'right': return { x: n.x + n.width, y: n.y + n.height / 2 };
-  }
-}
-
-/** Pick the best from/to sides for an edge based on node centers. */
-export function autoSides(a: Rect, b: Rect): { from: CanvasSide; to: CanvasSide } {
-  const dx = (b.x + b.width / 2) - (a.x + a.width / 2);
-  const dy = (b.y + b.height / 2) - (a.y + a.height / 2);
-  if (Math.abs(dx) > Math.abs(dy)) {
-    return dx >= 0 ? { from: 'right', to: 'left' } : { from: 'left', to: 'right' };
-  }
-  return dy >= 0 ? { from: 'bottom', to: 'top' } : { from: 'top', to: 'bottom' };
-}
-
-/** Unit outward normal for a side — controls the Bézier handle direction. */
-function sideNormal(side: CanvasSide): { x: number; y: number } {
-  switch (side) {
-    case 'top': return { x: 0, y: -1 };
-    case 'bottom': return { x: 0, y: 1 };
-    case 'left': return { x: -1, y: 0 };
-    case 'right': return { x: 1, y: 0 };
-  }
-}
-
-/**
- * Cubic Bézier path between two anchor points, with control handles pushed out
- * along each side's normal (Obsidian's smooth elbow look). Returns the SVG `d`
- * plus the tip angle (radians) at the `to` end for arrowhead orientation.
- */
-export function edgePath(
-  from: { x: number; y: number },
-  fromSide: CanvasSide,
-  to: { x: number; y: number },
-  toSide: CanvasSide,
-): { d: string; tipAngle: number; mid: { x: number; y: number } } {
-  const dist = Math.hypot(to.x - from.x, to.y - from.y);
-  const handle = Math.max(30, Math.min(dist * 0.5, 200));
-  const fn = sideNormal(fromSide);
-  const tn = sideNormal(toSide);
-  const c1 = { x: from.x + fn.x * handle, y: from.y + fn.y * handle };
-  const c2 = { x: to.x + tn.x * handle, y: to.y + tn.y * handle };
-  const d = `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`;
-  // Tangent at end of a cubic ≈ direction from c2 → end.
-  const tipAngle = Math.atan2(to.y - c2.y, to.x - c2.x);
-  // Midpoint by ARC LENGTH (not t=0.5) so the label sits visually centered on
-  // the curve — matches Obsidian. Sample the cubic and walk to half its length.
-  const mid = bezierArcMidpoint(from, c1, c2, to);
-  return { d, tipAngle, mid };
-}
-
-function bezierPoint(
-  p0: { x: number; y: number },
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  p3: { x: number; y: number },
-  t: number,
-): { x: number; y: number } {
-  const u = 1 - t;
-  const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-  return {
-    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
-    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
-  };
-}
-
-/** Point at half the arc length of a cubic Bézier (visual midpoint of the curve). */
-function bezierArcMidpoint(
-  p0: { x: number; y: number },
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  p3: { x: number; y: number },
-): { x: number; y: number } {
-  const N = 24;
-  const pts: { x: number; y: number }[] = [];
-  const lens: number[] = [0];
-  let prev = p0;
-  pts.push(p0);
-  let total = 0;
-  for (let i = 1; i <= N; i++) {
-    const pt = bezierPoint(p0, p1, p2, p3, i / N);
-    total += Math.hypot(pt.x - prev.x, pt.y - prev.y);
-    pts.push(pt);
-    lens.push(total);
-    prev = pt;
-  }
-  const half = total / 2;
-  for (let i = 1; i <= N; i++) {
-    if (lens[i] >= half) {
-      const seg = lens[i] - lens[i - 1] || 1;
-      const f = (half - lens[i - 1]) / seg;
-      return {
-        x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f,
-        y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f,
-      };
-    }
-  }
-  return bezierPoint(p0, p1, p2, p3, 0.5);
 }
 
 // ---- Alignment snapping (ported from Obsidian Canvas: getSnapping/O3/P3) ----

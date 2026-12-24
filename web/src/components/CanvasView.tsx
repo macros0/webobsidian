@@ -1,3 +1,6 @@
+import {CanvasStyleMenu} from './CanvasStyleMenu';
+import {useCanvasSettings} from '../lib/canvasSettings';
+import {alignment, arrows, edgeAnchors, lineStyle, marker, outline, route} from '../../../server/src/services/canvasGeometry';
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useStore, type ContextMenuItem } from '../lib/store';
@@ -6,14 +9,13 @@ import { useIsMobile } from '../lib/useIsMobile';
 import Icon from './Icon';
 import Preview from './Preview';
 import {
-  parseCanvas,
+  parseCanvas, readCanvas,
   serializeCanvas,
   resolveColor,
   PRESET_COLORS,
   nodesBBox,
   sideAnchor,
-  autoSides,
-  edgePath,
+
   nearestSide,
   snapMove,
   type CanvasData,
@@ -93,6 +95,19 @@ function FileNodeBody({ file }: { file: string }) {
 }
 
 export default function CanvasView() {
+  const raw = useStore(s => s.content);
+  const path = useStore(s => s.activePath);
+  const parsed = useMemo(() => {
+    try { return readCanvas(raw); }
+    catch (err) {return err instanceof SyntaxError ? 'json' : 'schema';}
+  }, [raw]);
+  if (typeof parsed === 'string') return <div className="canvas-invalid" role="alert">
+    {uiText('canvas.invalid')} {uiText('canvas.'+parsed)}<textarea readOnly value={raw} aria-label={uiText('canvas.source')} />
+  </div>;
+  return <CanvasEditor key={path} documentData={parsed} />;
+}
+
+function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const languageRevision = useLanguage().revision;
 
   const activePath = useStore((s) => s.activePath);
@@ -105,7 +120,7 @@ export default function CanvasView() {
   const openContextMenu = useStore((s) => s.openContextMenu);
   const isMobile = useIsMobile();
 
-  const [data, setData] = useState<CanvasData>(() => parseCanvas(storeContent));
+  const [data, setData] = useState<CanvasData>(documentData);
   const [view, setView] = useState({ tx: 60, ty: 60, scale: 1 });
   const [sel, setSel] = useState<Sel>(EMPTY_SEL);
   const [editingNode, setEditingNode] = useState<string | null>(null);
@@ -118,6 +133,19 @@ export default function CanvasView() {
   const [connecting, setConnecting] = useState(false); // dragging a connection → show all node anchors
   const [notePicker, setNotePicker] = useState(false);
   const [noteFilter, setNoteFilter] = useState('');
+  const {settings} = useCanvasSettings();
+  const [showStyle, setShowStyle] = useState(false);
+  useEffect(()=>{
+    const show = () => {
+      if (!selRef.current.nodes.size && !selRef.current.edges.size) {
+        notify(uiText('canvas.select'));
+        return;
+      }
+      setShowColors(false);setShowDir(false);setShowStyle(true);
+    };
+    window.addEventListener('canvas-style',show);
+    return ()=>window.removeEventListener('canvas-style',show);
+  },[]);
   const [showColors, setShowColors] = useState(false);
   const [showDir, setShowDir] = useState(false);
   // When an edge endpoint is dragged onto empty canvas: offer to create a node there.
@@ -136,10 +164,19 @@ export default function CanvasView() {
   const vpRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const drag = useRef<Drag>(null);
+  const cancelDrag = () => {
+    if (beforeDrag.current) setData(beforeDrag.current);
+    beforeDrag.current = null;
+    drag.current = null;
+    setSnap(null);
+    setConnecting(false);
+    setConnectTo(null);
+  };
+  const beforeDrag = useRef<CanvasData | null>(null);
   const undoStack = useRef<string[]>([]);
   const redoStack = useRef<string[]>([]);
   const space = useRef(false);
-  const idSeed = useRef(0);
+
   const lastWritten = useRef(storeContent);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -160,8 +197,16 @@ export default function CanvasView() {
     const id = editingNodeRef.current;
     if (!id) return;
     const text = raw ?? editTaRef.current?.value ?? '';
+    const textarea = editTaRef.current;
+    const node = dataRef.current.nodes.find(n=>n.id===id);
+    let height = node?.height;
+    if (node?.dynamicHeight && !node.ratio && textarea && node.type==='text' && text!==node.text) {
+      textarea.style.height='0px';
+      textarea.style.flex='none';
+      height=Math.max(60,textarea.scrollHeight+8);
+    }
     editingNodeRef.current = null; // guard re-entry before React re-renders
-    updateNodes((x) => (x.id === id ? ({ ...x, text } as CanvasNode) : x));
+    updateNodes((x) => (x.id === id ? ({ ...x, text, height } as CanvasNode) : x));
     setTextMenu(null);
     setEditingNode(null);
   };
@@ -176,24 +221,24 @@ export default function CanvasView() {
   };
 
   const newId = () => {
-    idSeed.current += 1;
-    // 16 hex chars, time-seeded — round-trips through the JSON Canvas format.
-    return (Date.now().toString(16) + Math.floor(Math.random() * 0xfffff).toString(16) + idSeed.current.toString(16))
-      .replace(/[^0-9a-f]/g, '')
-      .padEnd(16, '0')
-      .slice(0, 16);
+    const bytes=crypto.getRandomValues(new Uint8Array(8));
+    return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   };
 
   // Adopt external content (file switch / remote update) we didn't write ourselves.
   useEffect(() => {
     if (storeContent !== lastWritten.current) {
-      setData(parseCanvas(storeContent));
+      drag.current = null;
+      beforeDrag.current = null;
+      undoStack.current = [];
+      redoStack.current = [];
+      setData(documentData);
       lastWritten.current = storeContent;
       setSel(EMPTY_SEL);
       setEditingNode(null);
       setEditingEdge(null);
     }
-  }, [storeContent]);
+  }, [storeContent, documentData]);
 
   // Reset selection/history when opening a different canvas file. View is set by
   // the zoom-to-fit effect below (so a freshly opened canvas fits the viewport).
@@ -243,7 +288,7 @@ export default function CanvasView() {
       if (e.pointerType !== 'touch') return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2) {
-        drag.current = null; // cancel any single-finger drag → pinch takes over
+        cancelDrag();
         setConnecting(false);
         e.stopPropagation();
         snapshot();
@@ -304,6 +349,7 @@ export default function CanvasView() {
   // Apply a canvas state to the store (marks dirty) WITHOUT touching history.
   const applyData = useCallback(
     (next: CanvasData) => {
+      dataRef.current = next;
       setData(next);
       const s = serializeCanvas(next);
       lastWritten.current = s;
@@ -315,7 +361,15 @@ export default function CanvasView() {
   // Commit a user edit: record the prior state for undo, then apply.
   const commit = useCallback(
     (next: CanvasData) => {
-      undoStack.current.push(serializeCanvas(dataRef.current));
+      const previous = beforeDrag.current ?? dataRef.current;
+      const snapshot = serializeCanvas(previous);
+      beforeDrag.current = null;
+      if (snapshot === serializeCanvas(next)) return;
+      if (next.nodes.some(n=>n.styleAttributes || n.ratio || n.dynamicHeight || n.zIndex!==undefined) ||
+          next.edges.some(e=>e.styleAttributes || e.fromFloating || e.toFloating)) {
+        if (!next.metadata?.version) next={...next,metadata:{...next.metadata,version:'1.0-1.0'}};
+      }
+      undoStack.current.push(snapshot);
       if (undoStack.current.length > 200) undoStack.current.shift();
       redoStack.current = [];
       setHistV((v) => v + 1);
@@ -345,14 +399,15 @@ export default function CanvasView() {
   }, [applyData, languageRevision]);
 
   useEffect(() => {
+    if (!useStore.getState().dirty || storeContent !== lastWritten.current) return;
     const id = window.setTimeout(() => { void save().catch(() => {}); }, 900);
     return () => window.clearTimeout(id);
-  }, [data, save]);
+  }, [storeContent, save]);
 
   // Track spacebar (hold-to-pan) + delete/escape.
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
-      t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable);
+      t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable);
     const down = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && (e.key === 'z' || e.key === 'Z')) {
@@ -402,7 +457,7 @@ export default function CanvasView() {
   };
 
   const nodeAt = (cx: number, cy: number): CanvasNode | null => {
-    const ns = dataRef.current.nodes;
+    const ns = [...dataRef.current.nodes].sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity));
     // topmost first; groups are at the back so check non-groups first
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i];
@@ -429,7 +484,12 @@ export default function CanvasView() {
     const edges = d.edges.filter(
       (e) => !s.edges.has(e.id) && !s.nodes.has(e.fromNode) && !s.nodes.has(e.toNode),
     );
-    commit({ nodes, edges });
+    const next = { ...dataRef.current, nodes, edges };
+    if (next.metadata?.startNode && s.nodes.has(next.metadata.startNode)) {
+      next.metadata = {...next.metadata};
+      delete next.metadata.startNode;
+    }
+    commit(next);
     setSel(EMPTY_SEL);
   };
 
@@ -438,7 +498,7 @@ export default function CanvasView() {
     const s = selRef.current;
     const nodes = d.nodes.map((n) => (s.nodes.has(n.id) ? { ...n, color } : n));
     const edges = d.edges.map((e) => (s.edges.has(e.id) ? { ...e, color } : e));
-    commit({ nodes, edges });
+    commit({ ...dataRef.current, nodes, edges });
     setShowColors(false);
   };
 
@@ -453,7 +513,8 @@ export default function CanvasView() {
       ...dataRef.current,
       nodes: dataRef.current.nodes.map((n) => {
         if (n.type !== 'text' || !targets.has(n.id)) return n;
-        const next: TextNode = { ...n, textAlign: align };
+        const next: TextNode = { ...n, styleAttributes:{...n.styleAttributes,textAlign:align} };
+        if (n.textAlign) next.textAlign=align;
         if (n.id === editId && curText != null) next.text = curText;
         return next;
       }),
@@ -472,18 +533,21 @@ export default function CanvasView() {
     const dupEdges = d.edges
       .filter((e) => s.nodes.has(e.fromNode) && s.nodes.has(e.toNode))
       .map((e) => ({ ...e, id: newId(), fromNode: idMap.get(e.fromNode)!, toNode: idMap.get(e.toNode)! }));
-    commit({ nodes: [...d.nodes, ...dups], edges: [...d.edges, ...dupEdges] });
+    commit({ ...d, nodes: [...d.nodes, ...dups], edges: [...d.edges, ...dupEdges] });
     setSel({ nodes: new Set(dups.map((n) => n.id)), edges: new Set() });
   };
 
   // z-order = array order (later = on top). Move selection to front / back.
+  const reorder = (d:CanvasData,nodes:CanvasNode[])=>{
+    commit({...d,nodes:d.nodes.some(n=>n.zIndex!==undefined)?nodes.map((n,zIndex)=>({...n,zIndex})):nodes});
+  };
   const bringToFront = () => {
     const d = dataRef.current, s = selRef.current;
-    commit({ ...d, nodes: [...d.nodes.filter((n) => !s.nodes.has(n.id)), ...d.nodes.filter((n) => s.nodes.has(n.id))] });
+    reorder(d,[...d.nodes.filter(n=>!s.nodes.has(n.id)),...d.nodes.filter(n=>s.nodes.has(n.id))]);
   };
   const sendToBack = () => {
     const d = dataRef.current, s = selRef.current;
-    commit({ ...d, nodes: [...d.nodes.filter((n) => s.nodes.has(n.id)), ...d.nodes.filter((n) => !s.nodes.has(n.id))] });
+    reorder(d,[...d.nodes.filter(n=>s.nodes.has(n.id)),...d.nodes.filter(n=>!s.nodes.has(n.id))]);
   };
 
   // Align the selected nodes' edges/centers (multi-select).
@@ -741,16 +805,19 @@ export default function CanvasView() {
     { get label() {return uiText("webobsidian.select-all-913aff");}, act: () => editTaRef.current?.select() },
   ];
 
+  const place = (value:number) => settings.snap ? Math.round(value/settings.grid)*settings.grid : Math.round(value);
+  const newText = (cx:number,cy:number):TextNode => ({
+    id:newId(),type:'text',text:'',x:place(cx-settings.textWidth/2),y:place(cy-settings.textHeight/2),
+    width:settings.textWidth,height:settings.textHeight,
+    ...(settings.dynamicHeight?{dynamicHeight:true}:{}),
+  });
+  const newFile = (file:string,cx:number,cy:number):CanvasNode => {
+    const width=IMG_RE.test(file)?300:settings.fileWidth;
+    const height=IMG_RE.test(file)?200:settings.fileHeight;
+    return {id:newId(),type:'file',file,x:place(cx-width/2),y:place(cy-height/2),width,height};
+  };
   const addTextNode = (cx: number, cy: number) => {
-    const node: TextNode = {
-      id: newId(),
-      type: 'text',
-      text: '',
-      x: Math.round(cx - 125),
-      y: Math.round(cy - 30),
-      width: 250,
-      height: 60,
-    };
+    const node = newText(cx,cy);
     commit({ ...dataRef.current, nodes: [...dataRef.current.nodes, node] });
     setSel({ nodes: new Set([node.id]), edges: new Set() });
     setEditingNode(node.id);
@@ -764,16 +831,7 @@ export default function CanvasView() {
 
   /** Drop a file node (note embed or image) at a canvas point. */
   const addFileNode = (file: string, cx: number, cy: number) => {
-    const isImg = IMG_RE.test(file);
-    const node: CanvasNode = {
-      id: newId(),
-      type: 'file',
-      file,
-      x: Math.round(cx - (isImg ? 150 : 200)),
-      y: Math.round(cy - (isImg ? 100 : 130)),
-      width: isImg ? 300 : 400,
-      height: isImg ? 200 : 260,
-    };
+    const node = newFile(file,cx,cy);
     commit({ ...dataRef.current, nodes: [...dataRef.current.nodes, node] });
     setSel({ nodes: new Set([node.id]), edges: new Set() });
   };
@@ -796,26 +854,25 @@ export default function CanvasView() {
 
   /** Drop a new text card at (cx,cy) and connect the dragged edge end to it. */
   const addConnectedTextNode = (cx: number, cy: number, edgeId: string, end: 'from' | 'to') => {
-    const node: TextNode = { id: newId(), type: 'text', text: '', x: Math.round(cx - 125), y: Math.round(cy - 30), width: 250, height: 60 };
+    const node = newText(cx,cy);
     const nodes = [...dataRef.current.nodes, node];
     const edges = attachEnd(dataRef.current.edges, nodes, edgeId, end, node.id);
-    commit({ nodes, edges });
+    commit({ ...dataRef.current, nodes, edges });
     setSel({ nodes: new Set([node.id]), edges: new Set() });
     setEditingNode(node.id);
   };
 
   /** Drop a file node at (cx,cy) and connect the dragged edge end to it. */
   const addConnectedFileNode = (file: string, cx: number, cy: number, edgeId: string, end: 'from' | 'to') => {
-    const isImg = IMG_RE.test(file);
-    const node: CanvasNode = { id: newId(), type: 'file', file, x: Math.round(cx - (isImg ? 150 : 200)), y: Math.round(cy - (isImg ? 100 : 130)), width: isImg ? 300 : 400, height: isImg ? 200 : 260 };
+    const node = newFile(file,cx,cy);
     const nodes = [...dataRef.current.nodes, node];
     const edges = attachEnd(dataRef.current.edges, nodes, edgeId, end, node.id);
-    commit({ nodes, edges });
+    commit({ ...dataRef.current, nodes, edges });
     setSel({ nodes: new Set([node.id]), edges: new Set() });
   };
 
   // Compute a resized rect from a resize drag + current canvas point (used by move + up).
-  const resizeRect = (dr: { handle: string; rect0: { x: number; y: number; width: number; height: number }; cx: number; cy: number }, c: { x: number; y: number }) => {
+  const resizeRect = (dr: { id:string; handle: string; rect0: { x: number; y: number; width: number; height: number }; cx: number; cy: number }, c: { x: number; y: number }) => {
     const dx = c.x - dr.cx, dy = c.y - dr.cy;
     const r = { ...dr.rect0 };
     const minW = 60, minH = 40;
@@ -823,6 +880,14 @@ export default function CanvasView() {
     if (dr.handle.includes('s')) r.height = Math.max(minH, dr.rect0.height + dy);
     if (dr.handle.includes('w')) { const w = Math.max(minW, dr.rect0.width - dx); r.x = dr.rect0.x + (dr.rect0.width - w); r.width = w; }
     if (dr.handle.includes('n')) { const h = Math.max(minH, dr.rect0.height - dy); r.y = dr.rect0.y + (dr.rect0.height - h); r.height = h; }
+    const ratio = dataRef.current.nodes.find(n=>n.id===dr.id)?.ratio;
+    if (ratio && ratio>0 && Number.isFinite(ratio)) {
+      const byWidth = /[ew]/.test(dr.handle);
+      r.width = Math.max(minW,minH*ratio,byWidth?r.width:r.height*ratio);
+      r.height = r.width/ratio;
+      if(dr.handle.includes('w')) r.x=dr.rect0.x+dr.rect0.width-r.width;
+      if(dr.handle.includes('n')) r.y=dr.rect0.y+dr.rect0.height-r.height;
+    }
     return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
   };
 
@@ -929,6 +994,7 @@ export default function CanvasView() {
     const orig = new Map<string, { x: number; y: number }>();
     for (const n of dataRef.current.nodes) if (nextNodes.has(n.id)) orig.set(n.id, { x: n.x, y: n.y });
     const c = toCanvas(e.clientX, e.clientY);
+    beforeDrag.current = dataRef.current;
     drag.current = { mode: 'move', cx: c.x, cy: c.y, orig, moved: false };
   };
 
@@ -939,6 +1005,7 @@ export default function CanvasView() {
     const n = dataRef.current.nodes.find((x) => x.id === id);
     if (!n) return;
     const c = toCanvas(e.clientX, e.clientY);
+    beforeDrag.current = dataRef.current;
     drag.current = { mode: 'resize', id, handle, rect0: { x: n.x, y: n.y, width: n.width, height: n.height }, cx: c.x, cy: c.y };
   };
 
@@ -993,7 +1060,10 @@ export default function CanvasView() {
       // Alignment snapping: line the moving rects' edges/centers up with the other
       // nodes, and draw guide lines (skipped while Alt/Ctrl frees the drag).
       let gx: SnapGuide | null = null, gy: SnapGuide | null = null;
-      if (dr.moved && snapEnabled(e)) {
+      if (dr.moved && settings.snap && snapEnabled(e)) {
+        const first=dr.orig.values().next().value;
+        if(first) {dx=place(first.x+dx)-first.x;dy=place(first.y+dy)-first.y;}
+      } else if (dr.moved && snapEnabled(e)) {
         const moving: Rect[] = [];
         const statics: Rect[] = [];
         for (const n of dataRef.current.nodes) {
@@ -1042,6 +1112,10 @@ export default function CanvasView() {
     try { vpRef.current?.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     if (vpRef.current) vpRef.current.style.cursor = space.current ? 'grab' : '';
     if (!dr) return;
+    if (dr.mode === 'move' && !dr.moved) {
+      if (beforeDrag.current) setData(beforeDrag.current);
+      beforeDrag.current = null;
+    }
     if (dr.mode === 'pan') {
       // A click on empty canvas (no real drag) clears the selection.
       if (!dr.moved) {
@@ -1184,9 +1258,7 @@ export default function CanvasView() {
       if (!sel.edges.has(e.id)) return;
       const a = byId.get(e.fromNode), b = byId.get(e.toNode);
       if (!a || !b) return;
-      const sides = e.fromSide && e.toSide ? { from: e.fromSide, to: e.toSide } : autoSides(a, b);
-      const p1 = sideAnchor(a, e.fromSide ?? sides.from);
-      const p2 = sideAnchor(b, e.toSide ?? sides.to);
+      const {from:p1,to:p2}=edgeAnchors(e,a,b);
       add(p1.x, p1.y); add(p2.x, p2.y);
     });
     return any ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : null;
@@ -1220,16 +1292,7 @@ export default function CanvasView() {
     if (!path) return;
     e.preventDefault();
     const c = toCanvas(e.clientX, e.clientY);
-    const isImg = IMG_RE.test(path);
-    const node: CanvasNode = {
-      id: newId(),
-      type: 'file',
-      file: path,
-      x: Math.round(c.x - (isImg ? 150 : 200)),
-      y: Math.round(c.y - (isImg ? 100 : 130)),
-      width: isImg ? 300 : 400,
-      height: isImg ? 200 : 260,
-    };
+    const node = newFile(path,c.x,c.y);
     commit({ ...dataRef.current, nodes: [...dataRef.current.nodes, node] });
     setSel({ nodes: new Set([node.id]), edges: new Set() });
   };
@@ -1240,11 +1303,45 @@ export default function CanvasView() {
     transformOrigin: '0 0',
   };
   const gridStyle: React.CSSProperties = {
-    backgroundSize: `${24 * view.scale}px ${24 * view.scale}px`,
+    backgroundSize: `${settings.grid * view.scale}px ${settings.grid * view.scale}px`,
     backgroundPosition: `${view.tx}px ${view.ty}px`,
   };
 
-  const nodeById = new Map(data.nodes.map((n) => [n.id, n]));
+  const colorFor = (color?:string)=>resolveColor(color) ?? settings.colors[Number(color)-7];
+  const nodeById = useMemo(()=>new Map(data.nodes.map(n=>[n.id,n])),[data.nodes]);
+  type CachedRoute = {
+    a:CanvasNode; b:CanvasNode; edge:CanvasEdge; boxes:CanvasNode[]; result:ReturnType<typeof route>;
+  };
+  const routeCache = useRef(new Map<string,CachedRoute>());
+  const routes = useMemo(()=>{
+    const next = new Map<string,ReturnType<typeof route>>();
+    const cache = new Map<string,CachedRoute>();
+    const preview = drag.current?.mode==='move' || drag.current?.mode==='resize';
+    for (const edge of data.edges) {
+      const a=nodeById.get(edge.fromNode), b=nodeById.get(edge.toNode);
+      if(!a || !b) continue;
+      const previous=routeCache.current.get(edge.id);
+      const reusable=previous && previous.a===a && previous.b===b && previous.edge===edge &&
+        (edge.styleAttributes?.pathfindingMethod!=='a-star' || previous.boxes===data.nodes);
+      const result=reusable ? previous.result : route(edge,a,b,data.nodes,preview);
+      next.set(edge.id,result);
+      if(!preview) cache.set(edge.id,{a,b,edge,boxes:data.nodes,result});
+    }
+    if(!preview) routeCache.current=cache;
+    return next;
+  },[nodeById,data.edges,data.nodes]);
+  const selectedNodes = data.nodes.filter(n=>sel.nodes.has(n.id));
+  const selectedEdges = data.edges.filter(e=>sel.edges.has(e.id));
+  const selectEdges = (direction:'incoming'|'outgoing'|'both') => {
+    const edges = data.edges.filter(e=>{
+      const incoming=sel.nodes.has(e.toNode) && (e.toEnd??'arrow')==='arrow' || sel.nodes.has(e.fromNode) && e.fromEnd==='arrow';
+      const outgoing=sel.nodes.has(e.fromNode) && (e.toEnd??'arrow')==='arrow' || sel.nodes.has(e.toNode) && e.fromEnd==='arrow';
+      return direction==='both' ? sel.nodes.has(e.fromNode)||sel.nodes.has(e.toNode) : direction==='incoming'?incoming:outgoing;
+    });
+    if(edges.length) setSel({nodes:new Set(),edges:new Set(edges.map(e=>e.id))});
+  };
+  const canStyle = sel.nodes.size ? !sel.edges.size && (settings.connections || settings.styles && selectedNodes.every(n=>n.type!=='group')) : settings.connections;
+  useEffect(()=>{setShowStyle(false);setShowColors(false);setShowDir(false);},[sel]);
 
   const selBBoxScreen = (() => {
     const bb = selectionBBox();
@@ -1282,6 +1379,7 @@ export default function CanvasView() {
       onPointerDown={onViewportPointerDown}
       onPointerMove={onViewportPointerMove}
       onPointerUp={onViewportPointerUp}
+      onPointerCancel={cancelDrag}
       onWheel={onWheel}
       onDoubleClick={onBackgroundDoubleClick}
       onDrop={onDrop}
@@ -1291,7 +1389,7 @@ export default function CanvasView() {
       <div className="canvas-world" style={worldStyle}>
         {/* Group nodes (behind everything) */}
         {data.nodes.filter((n) => n.type === 'group').map((n) => {
-          const col = resolveColor(n.color);
+          const col = colorFor(n.color);
           return (
             <div
               key={n.id}
@@ -1314,20 +1412,24 @@ export default function CanvasView() {
             {/* auto-start-reverse → the `from` arrowhead points outward (back toward
                 its node) and sits ON the line instead of hidden under the node. */}
             <marker id="cv-arrow" markerWidth="14" markerHeight="14" refX="10.4" refY="6.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible">
-              <path d="M0,0 L10.4,6.5 L0,13 Z" fill="context-stroke" stroke="context-stroke" strokeWidth="1" strokeLinejoin="round" />
+              <path d="M0,0 L10.4,6.5 L0,13 Z" fill="context-stroke" stroke="context-stroke" strokeLinejoin="round"/>
             </marker>
+            {arrows.filter(arrow=>arrow!=='triangle').map(arrow=>{
+              const {path,fill}=marker(arrow);
+              return <marker key={arrow} id={`cv-${arrow}`} markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible">
+                <path d={path} fill={fill} stroke="context-stroke" strokeLinejoin="round"/>
+              </marker>;
+            })}
           </defs>
           {data.edges.map((edge) => {
             const a = nodeById.get(edge.fromNode);
             const b = nodeById.get(edge.toNode);
             if (!a || !b) return null;
-            const sides = edge.fromSide && edge.toSide
-              ? { from: edge.fromSide, to: edge.toSide }
-              : autoSides(a, b);
-            const from = sideAnchor(a, edge.fromSide ?? sides.from);
-            const to = sideAnchor(b, edge.toSide ?? sides.to);
-            const { d, mid } = edgePath(from, edge.fromSide ?? sides.from, to, edge.toSide ?? sides.to);
-            const col = resolveColor(edge.color) ?? 'var(--canvas-edge, #888)';
+            const {from,to,d,mid} = routes.get(edge.id)!;
+            const {arrow,dash} = lineStyle(edge);
+            const markerId = arrow==='triangle'?'cv-arrow':`cv-${arrow}`;
+            const highlighted = settings.connections && (sel.nodes.has(a.id) || sel.nodes.has(b.id));
+            const col = colorFor(edge.color) ?? 'var(--canvas-edge, #888)';
             const selected = sel.edges.has(edge.id);
             return (
               <g key={edge.id} style={{ color: col }}>
@@ -1339,7 +1441,10 @@ export default function CanvasView() {
                   strokeWidth={16 / view.scale}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    setSel({ nodes: new Set(), edges: new Set([edge.id]) });
+                    const edges = e.shiftKey ? new Set(sel.edges) : new Set<string>();
+                    if (e.shiftKey && edges.has(edge.id)) edges.delete(edge.id);
+                    else edges.add(edge.id);
+                    setSel({ nodes: e.shiftKey?sel.nodes:new Set(), edges });
                   }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
@@ -1351,9 +1456,10 @@ export default function CanvasView() {
                   d={d}
                   fill="none"
                   stroke={col}
-                  strokeWidth={(selected ? 3 : 2) / view.scale}
-                  markerEnd={(edge.toEnd ?? 'arrow') === 'arrow' ? 'url(#cv-arrow)' : undefined}
-                  markerStart={edge.fromEnd === 'arrow' ? 'url(#cv-arrow)' : undefined}
+                  strokeDasharray={dash}
+                  strokeWidth={(selected || highlighted ? 3 : 2) / view.scale}
+                  markerEnd={(edge.toEnd ?? 'arrow') === 'arrow' ? `url(#${markerId})` : undefined}
+                  markerStart={edge.fromEnd === 'arrow' ? `url(#${markerId})` : undefined}
                 />
                 {selected && (
                   <>
@@ -1434,8 +1540,10 @@ export default function CanvasView() {
         </svg>
 
         {/* Text / file / link nodes */}
-        {data.nodes.filter((n) => n.type !== 'group').map((n) => {
-          const col = resolveColor(n.color);
+        {data.nodes.filter(n=>n.type!=='group').sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity)).map((n) => {
+          const form=outline(n);
+          const shaped=form.shape!=='rectangle'||form.border!=='solid';
+          const col = colorFor(n.color);
           const selected = sel.nodes.has(n.id);
           // While dragging a connection, reveal anchors on EVERY node (like Obsidian's
           // is-connecting mode) so you can aim at a specific anchor on the target.
@@ -1444,7 +1552,7 @@ export default function CanvasView() {
           return (
             <div
               key={n.id}
-              className={`canvas-node canvas-${n.type} ${selected ? 'selected' : ''}`}
+              className={`canvas-node canvas-${n.type} ${selected ? 'selected' : ''} ${shaped?`canvas-shaped canvas-shape-${form.shape} canvas-border-${form.border}`:''}`}
               style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--canvas-node-height': `${n.height}px`, ...(col ? ({ '--c': col, borderColor: col } as React.CSSProperties) : {}) } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
               onPointerEnter={() => setHoverNode(n.id)}
@@ -1465,6 +1573,10 @@ export default function CanvasView() {
                 activateNode(n.id);
               }}
             >
+              {shaped && <svg className="canvas-outline" aria-hidden="true" width="100%" height="100%">
+                <path d={form.path} strokeDasharray={form.dash}/>
+                {form.detail && <path d={form.detail} fill="none"/>}
+              </svg>}
               {n.type === 'text' && (
                 editingNode === n.id ? (
                   <textarea
@@ -1483,10 +1595,10 @@ export default function CanvasView() {
                       commitTextEdit(e.target.value);
                     }}
                     onKeyDown={onTextKeyDown}
-                    style={{ textAlign: (n as TextNode).textAlign ?? 'left' }}
+                    style={{ textAlign: alignment(n) }}
                   />
                 ) : (
-                  <div className="canvas-text-body" style={{ textAlign: (n as TextNode).textAlign ?? 'left' }}>
+                  <div className="canvas-text-body" style={{ textAlign: alignment(n) }}>
                     {(n as TextNode).text.trim() ? <Preview source={(n as TextNode).text} fontSize={16} /> : <span className="canvas-placeholder">{uiText("webobsidian.empty-card-double-click-to-edit-e21e85")}</span>}
                   </div>
                 )
@@ -1522,14 +1634,18 @@ export default function CanvasView() {
       {(sel.nodes.size > 0 || sel.edges.size > 0) && selBBoxScreen && (
         <div
           className="canvas-menu"
-          style={{ left: Math.max(8, selBBoxScreen.left + selBBoxScreen.width / 2), top: Math.max(8, selBBoxScreen.top - 12) }}
+          style={{ left: Math.max(150,Math.min((vpRef.current?.clientWidth??800)-150,selBBoxScreen.left + selBBoxScreen.width / 2)), top: Math.max(44,selBBoxScreen.top - 12) }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="canvas-menu-row">
             <button className="canvas-menu-btn" title={uiText("webobsidian.remove-e96390")} onClick={deleteSelection}>
               <Icon name="trash" size={16} />
             </button>
-            <button className={`canvas-menu-btn ${showColors ? 'active' : ''}`} title={uiText("plugins.canvas.action-set-color")} onClick={() => setShowColors((v) => !v)}>
+            {canStyle && <button className={`canvas-menu-btn ${showStyle?'active':''}`} title={uiText('canvas.style')}
+              onClick={()=>{setShowStyle(!showStyle);setShowColors(false);setShowDir(false);}}>
+              <Icon name="settings" size={16}/>
+            </button>}
+            <button className={`canvas-menu-btn ${showColors ? 'active' : ''}`} title={uiText("plugins.canvas.action-set-color")} onClick={() => {setShowStyle(false);setShowColors(v=>!v);}}>
               <Icon name="palette" size={16} />
             </button>
             <button className="canvas-menu-btn" title={uiText("plugins.canvas.action-zoom-to-selection")} onClick={zoomToSelection}>
@@ -1543,7 +1659,7 @@ export default function CanvasView() {
             {onlyEdges && (
               <>
                 <span className="canvas-dir-wrap">
-                  <button className={`canvas-menu-btn ${showDir ? 'active' : ''}`} title={uiText("webobsidian.arrow-direction-d8e9ea")} onClick={() => setShowDir((v) => !v)}>
+                  <button className={`canvas-menu-btn ${showDir ? 'active' : ''}`} title={uiText("webobsidian.arrow-direction-d8e9ea")} onClick={() => {setShowStyle(false);setShowColors(false);setShowDir(v=>!v);}}>
                     <Icon name={curDir === 'non' ? 'minus' : curDir === 'bi' ? 'arrow-left-right' : 'arrow-right'} size={16} />
                   </button>
                   {showDir && (
@@ -1573,6 +1689,11 @@ export default function CanvasView() {
               </>
             )}
           </div>
+          {showStyle && canStyle && <CanvasStyleMenu
+            nodes={selectedNodes} edges={selectedEdges} selectEdges={selectEdges}
+            changeNodes={fn=>updateNodes(n=>sel.nodes.has(n.id)?fn(n):n)}
+            changeEdges={fn=>commit({...data,edges:data.edges.map(e=>sel.edges.has(e.id)?fn(e):e)})}
+          />}
           {showColors && (
             <div className="canvas-menu-colors">
               <button
@@ -1580,13 +1701,13 @@ export default function CanvasView() {
                 title={uiText("webobsidian.default-color-60ea2b")}
                 onClick={() => setColor(undefined)}
               />
-              {Object.entries(PRESET_COLORS).map(([k, hex]) => (
+              {Object.entries({...PRESET_COLORS,...Object.fromEntries(settings.colors.map((c,i)=>[i+7,c]))}).map(([k, hex]) => (
                 <button
                   key={k}
                   className={`canvas-swatch ${selColor === k ? 'selected' : ''}`}
                   style={{ background: hex }}
                   title={uiText("webobsidian.color-value0-e68c76", {value0: k})}
-                  onClick={() => setColor(k)}
+                  onClick={() => setColor(Number(k)>6?hex:k)}
                 />
               ))}
               <label className={`canvas-swatch canvas-swatch-custom ${isCustomColor ? 'selected' : ''}`} title={uiText("webobsidian.custom-color-856257")}>
@@ -1753,7 +1874,8 @@ export default function CanvasView() {
         {showPorts &&
           SIDES.map((s) => {
             const cls = `canvas-port port-${s}${activeSide === s ? ' active' : ''}`;
-            return <div key={s} className={cls} onPointerDown={(e) => beginConnect(e, n.id, s)} />;
+            const point=sideAnchor(n,s);
+            return <div key={s} className={cls} style={{left:point.x-n.x,top:point.y-n.y,right:'auto',bottom:'auto',transform:'translate(-50%, -50%)'}} onPointerDown={(e) => beginConnect(e, n.id, s)} />;
           })}
         {selected && (
           <>
