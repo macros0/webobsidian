@@ -1,3 +1,4 @@
+import {projectGroups} from '../../../server/src/services/canvasGroups';
 import {outline,route,lineStyle} from '../../../server/src/services/canvasGeometry';
 import {parseCanvas,nodesBBox,PRESET_COLORS,type CanvasNode} from './canvas';
 
@@ -12,7 +13,8 @@ const svgElement=<K extends keyof SVGElementTagNameMap>(name:K,attrs:Record<stri
 /** Native Canvas embeds are minimaps: geometry only, without card contents. */
 function minimap(raw:string):SVGSVGElement{
   const data=parseCanvas(raw);
-  const nodes=data.nodes.filter((n):n is CanvasNode=>!!n&&typeof n.id==='string'&&['x','y','width','height'].every(k=>Number.isFinite(n[k as keyof CanvasNode]))&&n.width>0&&n.height>0);
+  const valid=data.nodes.filter((n):n is CanvasNode=>!!n&&typeof n.id==='string'&&['x','y','width','height'].every(k=>Number.isFinite(n[k as keyof CanvasNode]))&&n.width>0&&n.height>0);
+  const {nodes,edges}=projectGroups(valid,data.edges);
   const bounds=nodesBBox(nodes)??{x:0,y:0,width:500,height:300};
   const pad=Math.max(bounds.width,bounds.height)*.05;
   const svg=svgElement('svg',{class:'canvas-minimap',viewBox:`${bounds.x-pad} ${bounds.y-pad} ${bounds.width+pad*2} ${bounds.height+pad*2}`,role:'img','aria-label':'Canvas preview'});
@@ -26,7 +28,7 @@ function minimap(raw:string):SVGSVGElement{
   };
   nodes.filter(n=>n.type==='group').forEach(rect);
   const byId=new Map(nodes.map(n=>[n.id,n]));
-  for(const edge of data.edges){
+  for(const edge of edges){
     if(!edge)continue;
     const from=byId.get(edge.fromNode),to=byId.get(edge.toNode);if(!from||!to)continue;
     const line=svgElement('path',{d:route(edge,from,to,nodes).d});

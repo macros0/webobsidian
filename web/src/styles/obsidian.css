@@ -2905,3 +2905,74 @@ body.workplace-fullscreen-focus .workspace { position:fixed; inset:0; z-index:50
 @media (max-width: 500px) {
   .canvas-style-panel { max-height:60dvh; }
 }
+.canvas-group { overflow:visible; }
+.canvas-group-label {
+  display:flex;
+  align-items:center;
+  gap:4px;
+  max-width:100%;
+  top:-28px;
+  height:26px;
+}
+.canvas-group-label > span {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  pointer-events:auto;
+}
+.canvas-group-label button {
+  pointer-events:auto;
+  width:24px;
+  height:24px;
+  border:0;
+  border-radius:5px;
+  background:var(--background-secondary);
+  color:var(--text-normal);
+  cursor:pointer;
+}
+.canvas-group-label input { min-width:0; pointer-events:auto; }
+.canvas-collapsed .canvas-group-label { top:0; height:100%; width:100%; }
+.canvas-collapsed { background:color-mix(in srgb,var(--c) 12%,var(--background-primary)); }
+.canvas-focus .canvas-node:not(.selected),
+.canvas-focus .canvas-edges > g:not(.canvas-connected) { opacity:.28; filter:blur(2px); }
+.canvas-modes { top:12px; right:12px; }
+.canvas-modes button[aria-pressed=true] { color:var(--interactive-accent); background:var(--background-modifier-hover); }
+.canvas-search {
+  position:absolute;
+  top:12px;
+  left:12px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  z-index:25;
+  max-width:calc(100% - 24px);
+  padding:6px;
+  border-radius:var(--radius-m);
+  border:1px solid var(--background-modifier-border);
+  background:var(--background-primary);
+  box-shadow:0 2px 10px #0002;
+  font-size:var(--font-ui-small,14px);
+}
+.canvas-search input { width:220px; min-width:0; }
+.canvas-search button { min-width:30px; height:30px; }
+.canvas-search span { white-space:nowrap; }
+.canvas-view:has(.canvas-search) .canvas-modes { top:64px; }
+.canvas-readonly .canvas-node { cursor:default; }
+.canvas-readonly .canvas-edge-hit { cursor:pointer; }
+.canvas-summary {
+  position:relative;
+  overflow:hidden;
+  margin:auto;
+  padding:6px;
+  font-size:clamp(16px,calc(var(--canvas-node-height) / 4),42px);
+  font-weight:600;
+  text-align:center;
+  overflow-wrap:anywhere;
+}
+.canvas-view { container-type:inline-size; }
+@container (max-width: 460px) {
+  .canvas-toolbar-add { bottom:58px; left:50%; right:auto; transform:translateX(-50%); }
+  .canvas-search { flex-wrap:wrap; }
+  .canvas-search input { width:100%; }
+  .canvas-view:has(.canvas-search) .canvas-modes { top:100px; }
+}

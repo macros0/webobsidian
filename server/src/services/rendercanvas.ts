@@ -1,4 +1,5 @@
 // The web editor, minimaps and public shares use the same SVG geometry.
+import {projectGroups} from "./canvasGroups.js";
 import {alignment, arrows, lineStyle, marker, outline, route} from './canvasGeometry.js';
 import { renderNoteHtml, escapeHtml } from './renderhtml.js';
 import * as vault from './vault.js';
@@ -7,6 +8,7 @@ import {canvasAttachmentReferences} from './publicAttachments.js';
 type Side = 'top' | 'right' | 'bottom' | 'left';
 interface Rect { x: number; y: number; width: number; height: number; }
 interface CNode extends Rect {
+  collapsed?:boolean;
   id: string;
   type: 'text' | 'file' | 'link' | 'group';
   color?: string;
@@ -81,7 +83,7 @@ async function renderNode(n: CNode, fileUrl: (p: string) => string, options:Canv
     (col ? `--c:${escapeHtml(col)};border-color:${escapeHtml(col)};` : '');
   if (n.type === 'group') {
     const label = n.label ? `<div class="canvas-group-label">${escapeHtml(n.label)}</div>` : '';
-    return `<div class="canvas-node canvas-group" style="${style}">${label}</div>`;
+    return `<div class="canvas-node canvas-group${n.collapsed?' canvas-collapsed':''}" style="${style}">${label}</div>`;
   }
   const appearance = advanced ? ` canvas-shaped canvas-shape-${form.shape} canvas-border-${form.border}` : '';
   if (n.type === 'text') {
@@ -124,14 +126,14 @@ export async function renderCanvasHtml(raw: string, fileUrl: (p: string) => stri
   try { data = JSON.parse(raw); } catch { data = {}; }
   // Normalise geometry up front: every downstream use (style attrs, bbox, the
   // `shifted` arithmetic) then operates on numbers, not attacker-supplied strings.
-  const nodes: CNode[] = (Array.isArray(data.nodes) ? data.nodes : []).filter(n=>n&&typeof n==='object').map((n) => ({
+  const allNodes: CNode[] = (Array.isArray(data.nodes) ? data.nodes : []).filter(n=>n&&typeof n==='object').map((n) => ({
     ...n,
     x: num(n.x),
     y: num(n.y),
     width: num(n.width),
     height: num(n.height),
   }));
-  const edges = Array.isArray(data.edges) ? data.edges : [];
+  const {nodes,edges}=projectGroups(allNodes,Array.isArray(data.edges) ? data.edges.filter(Boolean) : []);
   const bb = bbox(nodes);
   if (!bb) return '<div class="canvas-static-empty">This canvas is empty.</div>';
 
@@ -217,7 +219,7 @@ export function canvasViewerScript(nonce: string): string {
 export function canvasDescription(raw: string, max = 160): string {
   let data: { nodes?: CNode[] };
   try { data = JSON.parse(raw); } catch { return ''; }
-  const parts = (data.nodes ?? [])
+  const parts = projectGroups(data.nodes ?? [],[]).nodes
     .filter((n) => n.type === 'text' && (n.text ?? '').trim())
     .map((n) => (n.text ?? '').replace(/[#*_~`>|[\]]/g, ' ').replace(/\s+/g, ' ').trim());
   const body = parts.join(' · ').trim();
@@ -234,7 +236,7 @@ export async function canvasEmbedTargets(raw:string):Promise<string[]>{
 export function canvasFirstImage(raw: string): string | null {
   let data: { nodes?: CNode[] };
   try { data = JSON.parse(raw); } catch { return null; }
-  for (const n of data.nodes ?? []) {
+  for (const n of projectGroups(data.nodes ?? [],[]).nodes) {
     if (n.type === 'file' && n.file && IMG_RE.test(n.file)) return n.file;
   }
   return null;

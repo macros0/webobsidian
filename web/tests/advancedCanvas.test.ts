@@ -80,3 +80,44 @@ test('A* avoids an intervening card and preserves the style on fallback',()=>{
   assert.equal(blocked.d,route(edge,node,target,[],true).d);
   assert.equal(edge.styleAttributes.pathfindingMethod,'a-star');
 });
+
+import {projectGroups,withMembers} from '../../server/src/services/canvasGroups';
+import {transformSelection} from '../src/lib/canvasCommands';
+test('collapsed nested groups project external edges without rewriting stored endpoints',()=>{
+  const group={id:'g',type:'group',x:-50,y:-50,width:300,height:300,collapsed:true};
+  const inner={...group,id:'inner',x:-10,y:-10,width:160,height:150};
+  const nodes=[group,inner,node,{...node,id:'b',x:400}];
+  const edges=[{...board.edges[0],toNode:'b'}];
+  const visible=projectGroups(nodes,edges);
+  assert.deepEqual(visible.nodes.map(n=>n.id),['g','b']);
+  assert.equal(visible.edges[0].fromNode,'g');
+  assert.equal(edges[0].fromNode,'a');
+  assert.deepEqual(projectGroups(nodes,edges,'a').nodes.map(n=>n.id),['g','inner','a','b']);
+  assert.deepEqual([...withMembers(nodes,new Set(['g','inner']))],['g','inner','a']);
+});
+test('mirror changes only the relevant edge sides and swap preserves identity',()=>{
+  const data=readCanvas(JSON.stringify({...board,nodes:[node,{...node,id:'b',x:400,width:180}],
+    edges:[{...board.edges[0],toNode:'b',fromSide:'right',toSide:'left'}]}));
+  const ids=new Set(['a','b']);
+  const flipped=transformSelection(data,ids,'flipX')!;
+  assert.equal(flipped.nodes[0].x,460);
+  assert.equal(flipped.edges[0].fromSide,'left');
+  assert.equal(flipped.edges[0].toSide,'right');
+  assert.equal(data.edges[0].fromSide,'right');
+  const swapped=transformSelection(data,ids,'swap')!;
+  assert.equal(swapped.nodes[0].id,'a');
+  assert.equal(swapped.nodes[0].width,180);
+  assert.equal(swapped.nodes[0].x,400);
+});
+test('public view and description omit collapsed content',async()=>{
+  const {renderCanvasHtml,canvasDescription,canvasFirstImage}=await import('../../server/src/services/rendercanvas');
+  const group={id:'g',type:'group',label:'Group',x:-50,y:-50,width:300,height:300,collapsed:true};
+  const raw=JSON.stringify({nodes:[group,node,{...node,id:'img',type:'file',file:'hidden.png'},
+    {...node,id:'b',x:400,text:'Visible'}],edges:[{...board.edges[0],toNode:'b'}]});
+  const html=await renderCanvasHtml(raw,()=>'',{renderText:async text=>text});
+  assert.match(html,/canvas-collapsed/);
+  assert.match(html,/Visible/);
+  assert.doesNotMatch(html,/Решение|hidden.png/);
+  assert.equal(canvasDescription(raw),'Visible');
+  assert.equal(canvasFirstImage(raw),null);
+});

@@ -19,7 +19,11 @@ import {sharePageRouter} from './sharepage.js';
 let server:Server,base:string;
 beforeAll(async()=>{
  const readdir=fs.readdir.bind(fs);
- vi.spyOn(fs,'readdir').mockImplementation((async(...args:Parameters<typeof fs.readdir>)=>[...(await readdir(...args)).filter(f=>!String(f).startsWith('public-embeds-')),'public-embeds-test.js']) as typeof fs.readdir);
+ // The SSR fixture must also work in a clean checkout before Vite creates public/assets.
+ vi.spyOn(fs,'readdir').mockImplementation((async(...args:Parameters<typeof fs.readdir>)=>{
+  if(/[/\\]public[/\\]assets$/.test(String(args[0])))return ['public-embeds-test.js'];
+  return readdir(...args);
+ }) as typeof fs.readdir);
  const app=express();app.use((_req,res,next)=>{res.locals.cspNonce='test-nonce';next()});app.use('/share',sharePageRouter);
  server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
 });

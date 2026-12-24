@@ -97,7 +97,7 @@ export function CanvasPreferences() {
     <h2>Canvas</h2>
     {failed && <span role="alert">{t('canvas.storage')}</span>}
     <fieldset disabled={!ready}>
-      {(['styles','connections','dynamicHeight','snap'] as const).map(key=><label key={key}>
+      {(['styles','connections','groupTools','focusTools','dynamicHeight','snap'] as const).map(key=><label key={key}>
         {t('canvas.'+key)}<input type="checkbox" checked={settings[key]} onChange={e=>update({[key]:e.target.checked})}/>
       </label>)}
       {(['textWidth','textHeight','fileWidth','fileHeight','grid'] as const).map(key=><label key={key}>
@@ -107,6 +107,13 @@ export function CanvasPreferences() {
             else e.target.value=String(settings[key]);
           }}/>
       </label>)}
+      <label>{t('canvas.detailZoom')}
+        <input type="number" key={settings.detailZoom} defaultValue={settings.detailZoom} min={0} max={100}
+          onBlur={e=>{
+            if(e.target.validity.valid && e.target.value) update({detailZoom:e.target.valueAsNumber});
+            else e.target.value=String(settings.detailZoom);
+          }}/>
+      </label>
       <label>{t('canvas.colors')}<button onClick={()=>update({colors:[...settings.colors,'#549ace']})}>+</button></label>
       {settings.colors.map((color,i)=><div key={i} className="canvas-template">
         <input type="color" value={color} aria-label={t('canvas.colors')} onChange={e=>update({colors:settings.colors.map((c,j)=>i===j?e.target.value:c)})}/>

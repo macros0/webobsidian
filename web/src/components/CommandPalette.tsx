@@ -1,3 +1,4 @@
+import {canvasCommands} from '../lib/canvasCommands';
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
 import {pluginCommands,usePluginRevision} from '../lib/plugins/registry';
 import {commands as editorToolbarCommands,captureContext,executeCommand} from '../lib/toolbar/registry';
@@ -68,9 +69,7 @@ export default function CommandPalette() {
       ...editorToolbarCommands.map(c=>({id:c.id,title:c.label,run:()=>{const v=getActiveEditor();if(v)void executeCommand(c.id,captureContext(v));}})),
       { id: 'new', get title() {return uiText("plugins.file-explorer.action-new-note");}, hint: '⌘N', run: () => newNote() },
       { id: 'new-from-template', get title() {return uiText("webobsidian.new-note-from-template-8a05d2");}, run: () => setTemplatePicker(true) },
-      ...(/\.canvas$/i.test(activePath??'') ? [{
-        id:'canvas-style', title:uiText('canvas.style'),run:()=>window.dispatchEvent(new Event('canvas-style')),
-      }] : []),
+      ...(/\.canvas$/i.test(activePath??'') ? canvasCommands() : []),
       { id: 'new-canvas', get title() {return uiText("plugins.canvas.action-new-canvas");}, run: () => newCanvas() },
       { id: 'daily', get title() {return uiText("webobsidian.open-today-s-daily-note-0d484c");}, run: () => openDailyNote() },
       { id: 'save', get title() {return uiText("commands.save-file");}, hint: '⌘S', run: () => save() },

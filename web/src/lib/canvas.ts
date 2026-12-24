@@ -37,6 +37,7 @@ export interface LinkNode extends NodeBase {
   url: string;
 }
 export interface GroupNode extends NodeBase {
+  collapsed?:boolean;
   type: 'group';
   label?: string;
   background?: string;
@@ -107,6 +108,8 @@ export function readCanvas(raw: string): CanvasData {
       if (![item.x,item.y,item.width,item.height].every(Number.isFinite) ||
           Number(item.width) <= 0 || Number(item.height) <= 0) throw Error(key);
       if ('label' in item && typeof item.label!=='string') throw Error(key);
+      if ('collapsed' in item && typeof item.collapsed!=='boolean') throw Error(key);
+      if ('ratio' in item && (typeof item.ratio!=='number' || item.ratio<=0)) throw Error(key);
       const field = item.type === 'text' ? 'text' : item.type === 'file' ? 'file' : item.type === 'link' ? 'url' : null;
       if (field ? typeof item[field] !== 'string' : item.type !== 'group') throw Error(key);
     }

@@ -4165,3 +4165,175 @@ translation=Ошибка синтаксиса JSON.
 [canvas.schema]
 original=Invalid card, connection or document fields.
 translation=Проверьте поля карточек, связей и документа.
+
+[canvas.find]
+original=Find on canvas
+translation=Найти на доске
+
+[canvas.focus]
+original=Focus mode
+translation=Режим фокуса
+
+[canvas.readonly]
+original=Read-only mode
+translation=Режим чтения
+
+[canvas.lockPan]
+original=Lock panning
+translation=Блокировать перемещение доски
+
+[canvas.lockZoom]
+original=Lock zoom
+translation=Блокировать масштаб
+
+[canvas.group]
+original=Create group
+translation=Создать группу
+
+[canvas.collapse]
+original=Toggle group
+translation=Свернуть или развернуть группу
+
+[canvas.expandGroup]
+original=Expand group
+translation=Развернуть группу
+
+[canvas.collapseGroup]
+original=Collapse group
+translation=Свернуть группу
+
+[canvas.renameGroup]
+original=Rename group
+translation=Переименовать группу
+
+[canvas.allEdges]
+original=Select all connections
+translation=Выбрать все связи
+
+[canvas.swap]
+original=Swap cards
+translation=Поменять карточки местами
+
+[canvas.flipX]
+original=Flip horizontally
+translation=Отразить по горизонтали
+
+[canvas.flipY]
+original=Flip vertically
+translation=Отразить по вертикали
+
+[canvas.fit]
+original=Fit canvas
+translation=Показать всю доску
+
+[canvas.zoomSelection]
+original=Zoom to selection
+translation=Приблизить выделение
+
+[canvas.groupTools]
+original=Group tools
+translation=Инструменты групп
+
+[canvas.focusTools]
+original=Focus tools
+translation=Режим фокуса
+
+[canvas.detailZoom]
+original=Show contents above zoom (%)
+translation=Показывать содержимое при масштабе выше (%)
+
+[canvas.next]
+original=Next match
+translation=Следующее совпадение
+
+[canvas.previous]
+original=Previous match
+translation=Предыдущее совпадение
+
+[canvas.close]
+original=Close
+translation=Закрыть
+
+[canvas.selectOne]
+original=Select one card first.
+translation=Сначала выделите одну карточку.
+
+[canvas.selectTwo]
+original=Select two cards first.
+translation=Сначала выделите две карточки.
+
+[canvas.selectGroup]
+original=Select a group first.
+translation=Сначала выделите группу.
+
+[canvas.noMatch]
+original=No matches
+translation=Совпадений нет
+
+[canvas.reading]
+original=Reading
+translation=Чтение
+
+[canvas.readBlocked]
+original=Switch to editing to change the canvas.
+translation=Переключитесь в режим редактирования, чтобы изменить доску.
+
+[canvas.searching]
+original=Searching notes…
+translation=Поиск по заметкам…
+
+[canvas.unavailable]
+original=Some notes could not be read.
+translation=Не удалось прочитать некоторые заметки.
+
+[canvas.details]
+original=Canvas controls
+translation=Управление доской
+
+[canvas.navigate-up]
+original=Move selection up
+translation=Перейти вверх
+
+[canvas.navigate-down]
+original=Move selection down
+translation=Перейти вниз
+
+[canvas.navigate-right]
+original=Move selection right
+translation=Перейти вправо
+
+[canvas.navigate-left]
+original=Move selection left
+translation=Перейти влево
+
+[canvas.clone-up]
+original=Clone card up
+translation=Клонировать карточку вверх
+
+[canvas.clone-down]
+original=Clone card down
+translation=Клонировать карточку вниз
+
+[canvas.clone-right]
+original=Clone card right
+translation=Клонировать карточку вправо
+
+[canvas.clone-left]
+original=Clone card left
+translation=Клонировать карточку влево
+
+[canvas.expand-up]
+original=Extend card up
+translation=Расширить карточку вверх
+
+[canvas.expand-down]
+original=Extend card down
+translation=Расширить карточку вниз
+
+[canvas.expand-right]
+original=Extend card right
+translation=Расширить карточку вправо
+
+[canvas.expand-left]
+original=Extend card left
+translation=Расширить карточку влево

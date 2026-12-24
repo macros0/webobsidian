@@ -1,3 +1,6 @@
+import {CanvasSearch} from './CanvasSearch';
+import {neighbor,transformSelection,resizeInDirection,type CanvasCommand} from '../lib/canvasCommands';
+import {projectGroups,withMembers} from '../../../server/src/services/canvasGroups';
 import {CanvasStyleMenu} from './CanvasStyleMenu';
 import {useCanvasSettings} from '../lib/canvasSettings';
 import {alignment, arrows, edgeAnchors, lineStyle, marker, outline, route} from '../../../server/src/services/canvasGeometry';
@@ -135,17 +138,22 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const [noteFilter, setNoteFilter] = useState('');
   const {settings} = useCanvasSettings();
   const [showStyle, setShowStyle] = useState(false);
+  const [reading,setReading]=useState(false);
+  const [lockPan,setLockPan]=useState(false);
+  const [lockZoom,setLockZoom]=useState(false);
+  const [focus,setFocus]=useState(false);
+  const [search,setSearch]=useState<{view:typeof view;sel:Sel}|null>(null);
+  const [reveal,setReveal]=useState<string|string[]>();
+  const [rename,setRename]=useState<string>();
+  const readonly=reading || !!search;
+  const blocked=useRef(false);
+  blocked.current=readonly;
+  const visible=useMemo(()=>projectGroups(data.nodes,data.edges,reveal),[data.nodes,data.edges,reveal]);
+  const compact=view.scale*100<settings.detailZoom;
+  const focused=focus && settings.focusTools && sel.nodes.size===1;
   useEffect(()=>{
-    const show = () => {
-      if (!selRef.current.nodes.size && !selRef.current.edges.size) {
-        notify(uiText('canvas.select'));
-        return;
-      }
-      setShowColors(false);setShowDir(false);setShowStyle(true);
-    };
-    window.addEventListener('canvas-style',show);
-    return ()=>window.removeEventListener('canvas-style',show);
-  },[]);
+    if(sel.nodes.size!==1 || !settings.focusTools) setFocus(false);
+  },[sel.nodes.size,settings.focusTools]);
   const [showColors, setShowColors] = useState(false);
   const [showDir, setShowDir] = useState(false);
   // When an edge endpoint is dragged onto empty canvas: offer to create a node there.
@@ -215,7 +223,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const activateNode = (id: string) => {
     const n = dataRef.current.nodes.find((x) => x.id === id);
     if (!n) return;
-    if (n.type === 'text') setEditingNode(id);
+    if (n.type === 'text' && !readonly) setEditingNode(id);
     else if (n.type === 'file') openFile((n as any).file);
     else if (n.type === 'link') window.open((n as any).url, '_blank', 'noopener');
   };
@@ -230,6 +238,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     if (storeContent !== lastWritten.current) {
       drag.current = null;
       beforeDrag.current = null;
+      setSearch(null);
+      setReveal(undefined);
+      setRename(undefined);
       undoStack.current = [];
       redoStack.current = [];
       setData(documentData);
@@ -306,8 +317,11 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         const mx = (a[0].x + a[1].x) / 2 - r.left;
         const my = (a[0].y + a[1].y) / 2 - r.top;
         const scale = Math.min(4, Math.max(0.1, start.scale * (dist / start.dist)));
-        const k = scale / start.scale;
-        setView({ scale, tx: mx - (start.cx - start.tx) * k, ty: my - (start.cy - start.ty) * k });
+
+        const zoom = reading && lockZoom ? start.scale : scale;
+        const ratio=zoom/start.scale;
+        setView({scale:zoom,tx:(reading && lockPan?start.cx:mx)-(start.cx-start.tx)*ratio,
+          ty:(reading && lockPan?start.cy:my)-(start.cy-start.ty)*ratio});
       }
     };
     const up = (e: PointerEvent) => {
@@ -324,7 +338,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       vp.removeEventListener('pointerup', up, { capture: true } as any);
       vp.removeEventListener('pointercancel', up, { capture: true } as any);
     };
-  }, []);
+  }, [reading,lockPan,lockZoom]);
 
   // Reliable "tap/click outside → save the editing card" for ALL platforms.
   // Android Chrome frequently does NOT fire a textarea blur when the soft keyboard is
@@ -361,11 +375,12 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   // Commit a user edit: record the prior state for undo, then apply.
   const commit = useCallback(
     (next: CanvasData) => {
+      if(blocked.current) return;
       const previous = beforeDrag.current ?? dataRef.current;
       const snapshot = serializeCanvas(previous);
       beforeDrag.current = null;
       if (snapshot === serializeCanvas(next)) return;
-      if (next.nodes.some(n=>n.styleAttributes || n.ratio || n.dynamicHeight || n.zIndex!==undefined) ||
+      if (next.nodes.some(n=>n.styleAttributes || n.ratio || n.dynamicHeight || n.zIndex!==undefined || n.type==='group' && n.collapsed) ||
           next.edges.some(e=>e.styleAttributes || e.fromFloating || e.toFloating)) {
         if (!next.metadata?.version) next={...next,metadata:{...next.metadata,version:'1.0-1.0'}};
       }
@@ -379,7 +394,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   );
 
   const undo = useCallback(() => {
-    if (!undoStack.current.length) return;
+    if (blocked.current || !undoStack.current.length) return;
     redoStack.current.push(serializeCanvas(dataRef.current));
     applyData(parseCanvas(undoStack.current.pop()!));
     setSel(EMPTY_SEL);
@@ -389,7 +404,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   }, [applyData, languageRevision]);
 
   const redo = useCallback(() => {
-    if (!redoStack.current.length) return;
+    if (blocked.current || !redoStack.current.length) return;
     undoStack.current.push(serializeCanvas(dataRef.current));
     applyData(parseCanvas(redoStack.current.pop()!));
     setSel(EMPTY_SEL);
@@ -410,6 +425,23 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable);
     const down = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      if (e.defaultPrevented || useStore.getState().paletteOpen || useStore.getState().settingsOpen) return;
+      if(e.target instanceof HTMLElement && e.target!==document.body && !vpRef.current?.contains(e.target)) return;
+      if (mod && !e.shiftKey && e.key.toLowerCase()==='f') {
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      if(e.key==='Escape' && search) {closeSearch();return;}
+      if(e.key==='Escape' && isTyping(e.target)) return;
+      if(e.key==='Escape' && focus) {setFocus(false);return;}
+      if(!search && !isTyping(e.target) && !mod && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const action=e.altKey?'clone':e.shiftKey?'expand':'navigate';
+        command((action+'-'+e.key.slice(5).toLowerCase()) as CanvasCommand);
+        return;
+      }
+      if(readonly && (mod && ['z','y'].includes(e.key.toLowerCase()) || ['Backspace','Delete'].includes(e.key))) return;
       if (mod && (e.key === 'z' || e.key === 'Z')) {
         // ⌘Z / ⌘⇧Z — undo / redo (only when the canvas is focused / not typing).
         if (isTyping(e.target)) return;
@@ -448,7 +480,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       window.removeEventListener('keyup', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingNode, sel]);
+  }, [editingNode,sel,search,focus,readonly,visible,settings]);
 
   const toCanvas = (clientX: number, clientY: number) => {
     const r = vpRef.current!.getBoundingClientRect();
@@ -457,7 +489,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const nodeAt = (cx: number, cy: number): CanvasNode | null => {
-    const ns = [...dataRef.current.nodes].sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity));
+    const ns = [...visible.nodes].sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity));
     // topmost first; groups are at the back so check non-groups first
     for (let i = ns.length - 1; i >= 0; i--) {
       const n = ns[i];
@@ -526,15 +558,16 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const d = dataRef.current;
     const s = selRef.current;
     if (!s.nodes.size) return;
+    const ids=withMembers(d.nodes,s.nodes);
     const idMap = new Map<string, string>();
     const dups = d.nodes
-      .filter((n) => s.nodes.has(n.id))
+      .filter((n) => ids.has(n.id))
       .map((n) => { const id = newId(); idMap.set(n.id, id); return { ...n, id, x: n.x + 40, y: n.y + 40 }; });
     const dupEdges = d.edges
-      .filter((e) => s.nodes.has(e.fromNode) && s.nodes.has(e.toNode))
+      .filter((e) => ids.has(e.fromNode) && ids.has(e.toNode))
       .map((e) => ({ ...e, id: newId(), fromNode: idMap.get(e.fromNode)!, toNode: idMap.get(e.toNode)! }));
     commit({ ...d, nodes: [...d.nodes, ...dups], edges: [...d.edges, ...dupEdges] });
-    setSel({ nodes: new Set(dups.map((n) => n.id)), edges: new Set() });
+    setSel({ nodes: new Set([...s.nodes].map(id=>idMap.get(id)!)), edges: new Set() });
   };
 
   // z-order = array order (later = on top). Move selection to front / back.
@@ -575,6 +608,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const openNodeMenu = (e: React.MouseEvent, node: CanvasNode) => {
     e.preventDefault();
     e.stopPropagation();
+    if(readonly) return;
     // If the node isn't part of the current selection, select just it.
     let selNodes = selRef.current.nodes;
     if (!selNodes.has(node.id)) {
@@ -589,6 +623,14 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       ...Object.keys(PRESET_COLORS).map((k) => ({ label: colorNames[k] ?? uiText("webobsidian.color-value0-e68c76", {value0: k}), onClick: () => setColor(k) })),
     ];
     const items: ContextMenuItem[] = [
+      ...(settings.groupTools ? [
+        {label:uiText('canvas.group'),onClick:createGroup},
+        ...(node.type==='group'?[{label:uiText('canvas.renameGroup'),onClick:()=>setRename(node.id)},
+          {label:uiText(node.collapsed?'canvas.expandGroup':'canvas.collapseGroup'),onClick:()=>toggleGroup(node.id)}]:[]),
+      ]:[]),
+      ...(multi?[{label:uiText('canvas.flipX'),onClick:()=>command('flipX')},
+        {label:uiText('canvas.flipY'),onClick:()=>command('flipY')},
+        ...(selNodes.size===2?[{label:uiText('canvas.swap'),onClick:()=>command('swap')}]:[])]:[]),
       ...(node.type === 'text' ? [{ get label() {return uiText("interface.menu.edit");}, icon: 'pencil', onClick: () => setEditingNode(node.id) }] : []),
       ...(node.type === 'file' ? [{ get label() {return uiText("webobsidian.open-cf9b77");}, icon: 'arrow-up-right', onClick: () => openFile((node as any).file) }] : []),
       ...(node.type === 'link' ? [{ get label() {return uiText("webobsidian.open-link-d2de1a");}, icon: 'globe', onClick: () => window.open((node as any).url, '_blank', 'noopener') }] : []),
@@ -892,6 +934,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const onImagePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if(blocked.current) return;
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
@@ -920,6 +963,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   // ---- Pointer handling on the viewport ------------------------------------
   const onViewportPointerDown = (e: React.PointerEvent) => {
+    if(reading && lockPan) return;
     // Middle- or right-drag pans from anywhere (Obsidian parity), even over a node.
     if (e.button === 1 || e.button === 2) {
       try { vpRef.current?.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -991,8 +1035,10 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     }
     const nextSel = { nodes: nextNodes, edges: e.shiftKey ? sel.edges : new Set<string>() };
     setSel(nextSel);
+    if(readonly) return;
+    const ids=withMembers(dataRef.current.nodes,nextNodes);
     const orig = new Map<string, { x: number; y: number }>();
-    for (const n of dataRef.current.nodes) if (nextNodes.has(n.id)) orig.set(n.id, { x: n.x, y: n.y });
+    for (const n of dataRef.current.nodes) if (ids.has(n.id)) orig.set(n.id, { x: n.x, y: n.y });
     const c = toCanvas(e.clientX, e.clientY);
     beforeDrag.current = dataRef.current;
     drag.current = { mode: 'move', cx: c.x, cy: c.y, orig, moved: false };
@@ -1144,7 +1190,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         }
         return;
       }
-      const hit = dataRef.current.nodes.filter(
+      const hit = visible.nodes.filter(
         (n) => n.x < m.x + m.w && n.x + n.width > m.x && n.y < m.y + m.h && n.y + n.height > m.y,
       );
       setSel((prev) => {
@@ -1198,6 +1244,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const onWheel = (e: React.WheelEvent) => {
+    if(reading && lockZoom) return;
     // Plain wheel zooms toward the cursor, like Obsidian Canvas.
     const r = vpRef.current!.getBoundingClientRect();
     const px = e.clientX - r.left;
@@ -1221,7 +1268,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const zoomFit = () => {
-    const bb = nodesBBox(dataRef.current.nodes);
+    const bb = nodesBBox(visible.nodes);
     const r = vpRef.current!.getBoundingClientRect();
     if (!bb) {
       setView({ tx: r.width / 2, ty: r.height / 2, scale: 1 });
@@ -1245,7 +1292,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   /** Canvas-space bbox of the current selection (selected nodes + edge endpoints). */
   const selectionBBox = () => {
-    const d = dataRef.current;
+    const d = visible;
     const byId = new Map(d.nodes.map((n) => [n.id, n]));
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, any = false;
     const add = (x: number, y: number, w = 0, h = 0) => {
@@ -1264,8 +1311,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     return any ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : null;
   };
 
-  const zoomToSelection = () => {
-    const bb = selectionBBox();
+  const zoomToSelection = () => zoomBounds(selectionBBox());
+  const zoomBounds = (bb:Rect|null) => {
     const r = vpRef.current!.getBoundingClientRect();
     if (!bb) return;
     const pad = 120;
@@ -1278,6 +1325,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const onBackgroundDoubleClick = (e: React.MouseEvent) => {
+    if(readonly) return;
     if ((e.target as HTMLElement).closest('.canvas-node, .canvas-toolbar, .canvas-menu, .canvas-notepicker')) return;
     const c = toCanvas(e.clientX, e.clientY);
     addTextNode(c.x, c.y);
@@ -1285,6 +1333,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   // Accept note/image drops from the file tree (it sets text/wo-path to the path).
   const onDrop = (e: React.DragEvent) => {
+    if(readonly) {e.preventDefault();return;}
     const path =
       e.dataTransfer.getData('text/wo-path') ||
       e.dataTransfer.getData('text/plain') ||
@@ -1308,7 +1357,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const colorFor = (color?:string)=>resolveColor(color) ?? settings.colors[Number(color)-7];
-  const nodeById = useMemo(()=>new Map(data.nodes.map(n=>[n.id,n])),[data.nodes]);
+  const nodeById = useMemo(()=>new Map(visible.nodes.map(n=>[n.id,n])),[visible.nodes]);
+  const savedEdges = useMemo(()=>new Map(data.edges.map(e=>[e.id,e])),[data.edges]);
   type CachedRoute = {
     a:CanvasNode; b:CanvasNode; edge:CanvasEdge; boxes:CanvasNode[]; result:ReturnType<typeof route>;
   };
@@ -1317,23 +1367,23 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const next = new Map<string,ReturnType<typeof route>>();
     const cache = new Map<string,CachedRoute>();
     const preview = drag.current?.mode==='move' || drag.current?.mode==='resize';
-    for (const edge of data.edges) {
+    for (const edge of visible.edges) {
       const a=nodeById.get(edge.fromNode), b=nodeById.get(edge.toNode);
       if(!a || !b) continue;
       const previous=routeCache.current.get(edge.id);
       const reusable=previous && previous.a===a && previous.b===b && previous.edge===edge &&
-        (edge.styleAttributes?.pathfindingMethod!=='a-star' || previous.boxes===data.nodes);
-      const result=reusable ? previous.result : route(edge,a,b,data.nodes,preview);
+        (edge.styleAttributes?.pathfindingMethod!=='a-star' || previous.boxes===visible.nodes);
+      const result=reusable ? previous.result : route(edge,a,b,visible.nodes,preview);
       next.set(edge.id,result);
-      if(!preview) cache.set(edge.id,{a,b,edge,boxes:data.nodes,result});
+      if(!preview) cache.set(edge.id,{a,b,edge,boxes:visible.nodes,result});
     }
     if(!preview) routeCache.current=cache;
     return next;
-  },[nodeById,data.edges,data.nodes]);
-  const selectedNodes = data.nodes.filter(n=>sel.nodes.has(n.id));
-  const selectedEdges = data.edges.filter(e=>sel.edges.has(e.id));
+  },[nodeById,visible.edges,visible.nodes]);
+  const selectedNodes = visible.nodes.filter(n=>sel.nodes.has(n.id));
+  const selectedEdges = visible.edges.filter(e=>sel.edges.has(e.id));
   const selectEdges = (direction:'incoming'|'outgoing'|'both') => {
-    const edges = data.edges.filter(e=>{
+    const edges = visible.edges.filter(e=>{
       const incoming=sel.nodes.has(e.toNode) && (e.toEnd??'arrow')==='arrow' || sel.nodes.has(e.fromNode) && e.fromEnd==='arrow';
       const outgoing=sel.nodes.has(e.fromNode) && (e.toEnd??'arrow')==='arrow' || sel.nodes.has(e.toNode) && e.fromEnd==='arrow';
       return direction==='both' ? sel.nodes.has(e.fromNode)||sel.nodes.has(e.toNode) : direction==='incoming'?incoming:outgoing;
@@ -1343,6 +1393,130 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const canStyle = sel.nodes.size ? !sel.edges.size && (settings.connections || settings.styles && selectedNodes.every(n=>n.type!=='group')) : settings.connections;
   useEffect(()=>{setShowStyle(false);setShowColors(false);setShowDir(false);},[sel]);
 
+  const createGroup = () => {
+    if(blocked.current || !settings.groupTools) return;
+    const d=dataRef.current;
+    const bounds=nodesBBox(d.nodes.filter(n=>selRef.current.nodes.has(n.id)));
+    const center=viewCenter();
+    const box=bounds?{x:bounds.x-40,y:bounds.y-40,width:bounds.width+80,height:bounds.height+80}:
+      {x:place(center.x-200),y:place(center.y-150),width:400,height:300};
+    const group:CanvasNode={id:newId(),type:'group',...box,label:uiText('plugins.bases.label-group')};
+    commit({...d,nodes:[group,...d.nodes]});
+    setSel({nodes:new Set([group.id]),edges:new Set()});
+    setRename(group.id);
+  };
+
+  const toggleGroup = (id:string) => {
+    if(!settings.groupTools || blocked.current) return;
+    updateNodes(n=>n.id===id && n.type==='group'?{...n,collapsed:n.collapsed?undefined:true}:n);
+    setSel({nodes:new Set([id]),edges:new Set()});
+  };
+
+  const changeMode = () => {
+    cancelDrag();
+    if(editingNodeRef.current) commitTextEdit();
+    setEditingEdge(null);
+    setRename(undefined);
+    setNotePicker(false);
+    setEdgeDrop(null);
+    setLinkPicker(null);
+    setTextMenu(null);
+    useStore.getState().closeContextMenu();
+  };
+
+  const openSearch = () => {
+    if(search) {vpRef.current?.querySelector<HTMLInputElement>('.canvas-search input')?.focus();return;}
+    changeMode();
+    setSearch({view:viewRef.current,sel:selRef.current});
+  };
+
+  const closeSearch = () => {
+    if(!search) return;
+    setReveal(undefined);
+    setSel(search.sel);
+    setView(search.view);
+    setSearch(null);
+  };
+
+  const showMatch = (match?:{id:string;edge:boolean;target:string}) => {
+    if(!search) return;
+    setReveal(match?.target);
+    if(!match) {setView(search.view);setSel(search.sel);return;}
+    const target=data.nodes.find(n=>n.id===match.target);
+    if(!target) return;
+    setSel({nodes:new Set(match.edge?[]:[match.id]),edges:new Set(match.edge?[match.id]:[])});
+    if(match.edge) {
+      const edge=data.edges.find(e=>e.id===match.id);
+      if(edge) {
+        const other=data.nodes.find(n=>n.id===edge.toNode);
+        if(other) {
+          setReveal([target.id,other.id]);
+          zoomBounds(nodesBBox([target,other]));
+          return;
+        }
+      }
+    }
+    zoomBounds(target);
+  };
+
+  const command = (action:CanvasCommand) => {
+    if(action==='find') return openSearch();
+    if(action==='readonly') {changeMode();setReading(!reading);return;}
+    if(action==='focus') {
+      if(!settings.focusTools) return;
+      if(!focused && selectedNodes.length!==1) return notify(uiText('canvas.selectOne'));
+      setFocus(!focused);
+      return;
+    }
+    if(action==='fit') return zoomFit();
+    if(action==='zoomSelection') return zoomToSelection();
+    if(action==='allEdges') return setSel({nodes:new Set(),edges:new Set(visible.edges.map(e=>e.id))});
+    if(action==='incoming'||action==='outgoing'||action==='both') return selectEdges(action);
+    if(action.startsWith('navigate-')) {
+      const source=selectedNodes[0];
+      if(!source) return notify(uiText('canvas.selectOne'));
+      const next=neighbor(visible.nodes,source,action.slice(9) as 'up'|'down'|'left'|'right');
+      if(next) {setSel({nodes:new Set([next.id]),edges:new Set()});zoomBounds(next);}
+      return;
+    }
+    if(readonly) return notify(uiText('canvas.readBlocked'));
+    if(action==='group') return createGroup();
+    if(action==='collapse') {
+      const group=selectedNodes.find(n=>n.type==='group');
+      return group?toggleGroup(group.id):notify(uiText('canvas.selectGroup'));
+    }
+    if(action==='style') {
+      if(!canStyle || !sel.nodes.size && !sel.edges.size) return notify(uiText('canvas.select'));
+      setShowColors(false);setShowDir(false);setShowStyle(true);
+      return;
+    }
+    if(action==='swap'||action==='flipX'||action==='flipY') {
+      const next=transformSelection(data,sel.nodes,action);
+      if(next) commit(next);
+      else notify(uiText(action==='swap'?'canvas.selectTwo':'canvas.select'));
+      return;
+    }
+    const source=selectedNodes[0];
+    if(!source || selectedNodes.length!==1 || source.type==='group') return notify(uiText('canvas.selectOne'));
+    const direction=action.split('-')[1] as 'up'|'down'|'left'|'right';
+    if(action.startsWith('expand-')) {
+      updateNodes(n=>n.id===source.id?resizeInDirection(n,direction,20):n);
+    } else if(action.startsWith('clone-')) {
+      const clone:TextNode={id:newId(),type:'text',text:'',width:source.width,height:source.height,
+        x:source.x+(source.width+20)*(direction==='right'?1:direction==='left'?-1:0),
+        y:source.y+(source.height+20)*(direction==='down'?1:direction==='up'?-1:0),
+        color:source.color,styleAttributes:source.styleAttributes};
+      commit({...data,nodes:[...data.nodes,clone]});
+      setSel({nodes:new Set([clone.id]),edges:new Set()});
+      zoomBounds(clone);
+    }
+  };
+
+  useEffect(()=>{
+    const listener=(e:Event)=>command((e as CustomEvent<CanvasCommand>).detail);
+    window.addEventListener('canvas-command',listener);
+    return ()=>window.removeEventListener('canvas-command',listener);
+  });
   const selBBoxScreen = (() => {
     const bb = selectionBBox();
     if (!bb) return null;
@@ -1373,7 +1547,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   return (
     <div
-      className="canvas-view"
+      className={`canvas-view ${focused?'canvas-focus':''} ${readonly?'canvas-readonly':''}`}
       ref={vpRef}
       style={gridStyle}
       onPointerDown={onViewportPointerDown}
@@ -1388,19 +1562,35 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     >
       <div className="canvas-world" style={worldStyle}>
         {/* Group nodes (behind everything) */}
-        {data.nodes.filter((n) => n.type === 'group').map((n) => {
+        {visible.nodes.filter((n) => n.type === 'group').map((n) => {
           const col = colorFor(n.color);
           return (
             <div
               key={n.id}
-              className={`canvas-node canvas-group ${sel.nodes.has(n.id) ? 'selected' : ''}`}
+              className={`canvas-node canvas-group ${n.type==='group' && n.collapsed?'canvas-collapsed':''} ${sel.nodes.has(n.id) ? 'selected' : ''}`}
               style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--c': col ?? 'var(--text-faint)' } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
               onPointerEnter={() => setHoverNode(n.id)}
               onPointerLeave={() => setHoverNode((h) => (h === n.id ? null : h))}
               onContextMenu={(e) => openNodeMenu(e, n)}
             >
-              <div className="canvas-group-label">{(n as any).label ?? uiText("plugins.bases.label-group")}</div>
+              <div className="canvas-group-label">
+                {!readonly && settings.groupTools && <button title={uiText(n.type==='group' && n.collapsed?'canvas.expandGroup':'canvas.collapseGroup')}
+                  onPointerDown={e=>e.stopPropagation()} onClick={()=>toggleGroup(n.id)}>{n.type==='group' && n.collapsed?'＋':'−'}</button>}
+                {rename===n.id && !readonly && n.type==='group' ? <input autoFocus defaultValue={n.label??''}
+                  aria-label={uiText('canvas.renameGroup')} onPointerDown={e=>e.stopPropagation()}
+                  onBlur={e=>{
+                    const label=e.target.value.trim();
+                    updateNodes(item=>item.id===n.id && item.type==='group'?{...item,label}:item);
+                    setRename(undefined);
+                  }}
+                  onKeyDown={e=>{
+                    if(e.key==='Enter') e.currentTarget.blur();
+                    if(e.key==='Escape') {e.stopPropagation();setRename(undefined);}
+                  }}/> : <span onDoubleClick={e=>{e.stopPropagation();if(!readonly && settings.groupTools)setRename(n.id);}}>
+                    {n.type==='group' && n.label || uiText('plugins.bases.label-group')}
+                  </span>}
+              </div>
               {renderHandlesAndPorts(n, sel.nodes.has(n.id), hoverNode === n.id || sel.nodes.has(n.id))}
             </div>
           );
@@ -1421,7 +1611,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
               </marker>;
             })}
           </defs>
-          {data.edges.map((edge) => {
+          {visible.edges.map((edge) => {
             const a = nodeById.get(edge.fromNode);
             const b = nodeById.get(edge.toNode);
             if (!a || !b) return null;
@@ -1432,7 +1622,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
             const col = colorFor(edge.color) ?? 'var(--canvas-edge, #888)';
             const selected = sel.edges.has(edge.id);
             return (
-              <g key={edge.id} style={{ color: col }}>
+              <g key={edge.id} className={highlighted||selected?'canvas-connected':''} style={{ color: col }}>
                 <path
                   className="canvas-edge-hit"
                   d={d}
@@ -1448,7 +1638,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                   }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    setEditingEdge(edge.id);
+                    if(!readonly) setEditingEdge(edge.id);
                   }}
                 />
                 <path
@@ -1461,18 +1651,18 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                   markerEnd={(edge.toEnd ?? 'arrow') === 'arrow' ? `url(#${markerId})` : undefined}
                   markerStart={edge.fromEnd === 'arrow' ? `url(#${markerId})` : undefined}
                 />
-                {selected && (
+                {selected && !readonly && (
                   <>
-                    <circle
+                    {savedEdges.get(edge.id)?.fromNode===edge.fromNode && <circle
                       className="canvas-edge-endpoint"
                       cx={from.x} cy={from.y} r={6 / view.scale}
                       onPointerDown={(e) => beginReconnect(e, edge.id, 'from')}
-                    />
-                    <circle
+                    />}
+                    {savedEdges.get(edge.id)?.toNode===edge.toNode && <circle
                       className="canvas-edge-endpoint"
                       cx={to.x} cy={to.y} r={6 / view.scale}
                       onPointerDown={(e) => beginReconnect(e, edge.id, 'to')}
-                    />
+                    />}
                   </>
                 )}
                 {edge.label && editingEdge !== edge.id && (
@@ -1481,7 +1671,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                       <div
                         className="canvas-edge-label"
                         onPointerDown={(e) => { e.stopPropagation(); setSel({ nodes: new Set(), edges: new Set([edge.id]) }); }}
-                        onDoubleClick={(e) => { e.stopPropagation(); setEditingEdge(edge.id); }}
+                        onDoubleClick={(e) => { e.stopPropagation(); if(!readonly) setEditingEdge(edge.id); }}
                       >
                         {edge.label}
                       </div>
@@ -1540,7 +1730,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         </svg>
 
         {/* Text / file / link nodes */}
-        {data.nodes.filter(n=>n.type!=='group').sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity)).map((n) => {
+        {visible.nodes.filter(n=>n.type!=='group').sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity)).map((n) => {
           const form=outline(n);
           const shaped=form.shape!=='rectangle'||form.border!=='solid';
           const col = colorFor(n.color);
@@ -1577,7 +1767,10 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                 <path d={form.path} strokeDasharray={form.dash}/>
                 {form.detail && <path d={form.detail} fill="none"/>}
               </svg>}
-              {n.type === 'text' && (
+              {compact && !selected && <div className="canvas-summary">
+                {n.type==='text'?n.text.slice(0,100):n.type==='file'?n.file.split('/').pop():n.type==='link'?n.url:''}
+              </div>}
+              {(!compact || selected) && n.type === 'text' && (
                 editingNode === n.id ? (
                   <textarea
                     className="canvas-text-edit"
@@ -1603,8 +1796,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                   </div>
                 )
               )}
-              {n.type === 'file' && <FileNodeBody file={(n as any).file} />}
-              {n.type === 'link' && (
+              {(!compact || selected) && n.type === 'file' && <FileNodeBody file={(n as any).file} />}
+              {(!compact || selected) && n.type === 'link' && (
                 <a className="canvas-link-body" href={(n as any).url} target="_blank" rel="noopener" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.preventDefault()}>
                   <Icon name="globe" size={22} />
                   <span className="url">{(n as any).url}</span>
@@ -1631,7 +1824,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
       {/* Selection menu — parity with Obsidian Canvas (Remove / Set color /
           Zoom to selection / (edges:) Arrow direction / Edit label). */}
-      {(sel.nodes.size > 0 || sel.edges.size > 0) && selBBoxScreen && (
+      {!readonly && (sel.nodes.size > 0 || sel.edges.size > 0) && selBBoxScreen && (
         <div
           className="canvas-menu"
           style={{ left: Math.max(150,Math.min((vpRef.current?.clientWidth??800)-150,selBBoxScreen.left + selBBoxScreen.width / 2)), top: Math.max(44,selBBoxScreen.top - 12) }}
@@ -1723,21 +1916,39 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         </div>
       )}
 
+      {search && <CanvasSearch data={data} show={showMatch} close={closeSearch}/>}
+      <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
+        <button title={uiText('canvas.find')} onClick={openSearch}><Icon name="search" size={16}/></button>
+        {settings.focusTools && <button title={uiText('canvas.focus')} aria-pressed={focused} onClick={()=>command('focus')}>
+          <Icon name="zoom-to-selection" size={16}/>
+        </button>}
+        <button title={uiText('canvas.readonly')} aria-pressed={reading} onClick={()=>command('readonly')}>
+          <Icon name={reading?'lock':'lock-open'} size={16}/>
+        </button>
+        {reading && <>
+          <button title={uiText('canvas.lockPan')} aria-pressed={lockPan} onClick={()=>setLockPan(!lockPan)}>
+            <Icon name="grip" size={16}/>
+          </button>
+          <button title={uiText('canvas.lockZoom')} aria-pressed={lockZoom} onClick={()=>setLockZoom(!lockZoom)}>
+            <Icon name="zoom-in" size={16}/>
+          </button>
+        </>}
+      </div>
       {/* Zoom / control toolbar (bottom-left) */}
       <div className="canvas-toolbar canvas-toolbar-zoom" onPointerDown={(e) => e.stopPropagation()}>
-        <button title={uiText("commands.zoom-out")} onClick={() => zoomBy(1 / 1.2)}><Icon name="indent-decrease" size={16} /></button>
-        <button title={uiText("webobsidian.reset-zoom-100-8e1bda")} className="canvas-zoom-pct" onClick={resetZoom}>{Math.round(view.scale * 100)}%</button>
-        <button title={uiText("commands.zoom-in")} onClick={() => zoomBy(1.2)}><Icon name="indent-increase" size={16} /></button>
+        <button disabled={reading && lockZoom} title={uiText("commands.zoom-out")} onClick={() => zoomBy(1 / 1.2)}><Icon name="indent-decrease" size={16} /></button>
+        <button disabled={reading && lockZoom} title={uiText("webobsidian.reset-zoom-100-8e1bda")} className="canvas-zoom-pct" onClick={resetZoom}>{Math.round(view.scale * 100)}%</button>
+        <button disabled={reading && lockZoom} title={uiText("commands.zoom-in")} onClick={() => zoomBy(1.2)}><Icon name="indent-increase" size={16} /></button>
         <span className="canvas-tb-sep" />
         <button title={uiText("plugins.canvas.action-zoom-to-fit")} onClick={zoomFit}><Icon name="graph" size={16} /></button>
         <span className="canvas-tb-sep" />
-        <button title={uiText("webobsidian.undo-z-b35df2")} disabled={undoStack.current.length === 0} onClick={undo}><Icon name="undo" size={16} /></button>
-        <button title={uiText("webobsidian.redo-z-b09f9e")} disabled={redoStack.current.length === 0} onClick={redo}><Icon name="redo" size={16} /></button>
+        <button title={uiText("webobsidian.undo-z-b35df2")} disabled={readonly || undoStack.current.length === 0} onClick={undo}><Icon name="undo" size={16} /></button>
+        <button title={uiText("webobsidian.redo-z-b09f9e")} disabled={readonly || redoStack.current.length === 0} onClick={redo}><Icon name="redo" size={16} /></button>
         <span style={{ display: 'none' }}>{histV}</span>
       </div>
 
       {/* Add toolbar (bottom-center) — card / note / image, like Obsidian */}
-      <div className="canvas-toolbar canvas-toolbar-add" onPointerDown={(e) => e.stopPropagation()}>
+      {!readonly && <div className="canvas-toolbar canvas-toolbar-add" onPointerDown={(e) => e.stopPropagation()}>
         <button title={uiText("webobsidian.add-card-or-double-click-canvas-c4198b")} onClick={() => { const c = viewCenter(); addTextNode(c.x, c.y); }}>
           <Icon name="file-plus" size={18} />
         </button>
@@ -1747,7 +1958,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         <button title={uiText("webobsidian.add-image-537563")} onClick={() => fileInputRef.current?.click()}>
           <Icon name="image" size={18} />
         </button>
-      </div>
+        {settings.groupTools && <button title={uiText('canvas.group')} onClick={createGroup}><Icon name="layout-dashboard" size={18}/></button>}
+      </div>}
 
       {/* Note picker popup (Add card from note) */}
       {notePicker && (
@@ -1858,6 +2070,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   );
 
   function renderHandlesAndPorts(n: CanvasNode, selected = false, showPorts = false, activeSide?: CanvasSide) {
+    if(readonly) return null;
     const showGrip = isMobile || selected || hoverNode === n.id;
     return (
       <>
@@ -1877,7 +2090,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
             const point=sideAnchor(n,s);
             return <div key={s} className={cls} style={{left:point.x-n.x,top:point.y-n.y,right:'auto',bottom:'auto',transform:'translate(-50%, -50%)'}} onPointerDown={(e) => beginConnect(e, n.id, s)} />;
           })}
-        {selected && (
+        {selected && !(n.type==='group' && n.collapsed) && (
           <>
             {/* edge resize strips (drag the border to resize; mid-edge port stays for connecting) */}
             {(['n', 's', 'e', 'w'] as const).map((h) => (
