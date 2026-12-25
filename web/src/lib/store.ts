@@ -1,3 +1,5 @@
+import {saveExtraction,type ExtractionResult} from './canvasExtraction';
+import {serializeCanvas,type CanvasData} from './canvas';
 import {t as uiText} from "./i18n/runtime";
 import {defaultCodeFileViewer,resolveCodeLanguage,type CodeFileViewerSettings,type CodeFileReadResult} from './codeFiles';
 import {listDrafts} from './drafts/storage';
@@ -482,6 +484,34 @@ function mutateFiles<T>(action: () => Promise<T>): Promise<T> {
 
 async function waitForFileMutations(): Promise<void> {
   while (mutationsPending) await fileMutation;
+}
+
+export async function extractActiveCanvas(source:string,target:string,child:CanvasData,parent:CanvasData,accept:()=>void):Promise<ExtractionResult> {
+  const state=useStore.getState();
+  const session=documentSessions.get(source);
+  const scope=currentDraftScope,epoch=scopeEpoch;
+  const content=state.content;
+  const current=()=>{
+    const active=useStore.getState();
+    return !!session && isDraftScopeCurrent(scope,epoch) && documentSessions.get(source)===session &&
+      active.activePath===source && !active.locked && !active.dirty && active.content===content &&
+      session.baseContent===content && session.content===content && session.state==='saved';
+  };
+  if(!session||!scope||state.activePath!==source||state.locked)return 'changed';
+  try {await state.save();} catch {return 'changed';}
+  const result=await mutateFiles(()=>saveExtraction(source,session.baseVersion,target,child,parent,{
+    current,
+    read:path=>api.read(path,scope),
+    write:(path,text,version)=>api.write(path,text,version,scope),
+    accept:version=>{
+      session.acceptServerResult(serializeCanvas(parent),version);
+      accept();
+    },
+  }));
+  if((result==='saved'||result==='copy') && isDraftScopeCurrent(scope,epoch)) {
+    void useStore.getState().loadTree().catch(()=>{});
+  }
+  return result;
 }
 
 /** One writer per note; each writer drains edits made while its request is pending. */

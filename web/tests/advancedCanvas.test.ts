@@ -160,3 +160,88 @@ test('presentation orders numeric branches, follows cycles and resumes on a vali
   assert.deepEqual(startSlide({...data,nodes:[node]},end),start);
   assert.equal(startSlide({...data,metadata:{startNode:'missing'}}),undefined);
 });
+
+import {duplicatePortalEdges,extractSelection,loadPortals,portalId,projectPortals} from '../src/lib/canvasPortals';
+import {saveExtraction,extractionPath} from '../src/lib/canvasExtraction';
+import {layoutPages,pinned,pdfPage} from '../src/lib/canvasPdf';
+
+test('portals project nested nodes without copying them and stop cycles and missing files',async()=>{
+  const portal={...node,id:'p',type:'file' as const,file:'B.canvas',portal:true,width:600,height:400};
+  const source={nodes:[portal,{...portal,id:'missing',file:'missing.canvas'}],edges:[]};
+  const nested={nodes:[node,{...portal,id:'back',file:'A.canvas',x:200}],edges:[{id:'inner',fromNode:'a',toNode:'back'}]};
+  const reads:string[]=[];
+  const trees=await loadPortals('A.canvas',source.nodes,async path=>{
+    reads.push(path);
+    if(path!=='B.canvas')throw Error('missing');
+    return JSON.stringify(nested);
+  });
+  assert.deepEqual(reads,['B.canvas','missing.canvas']);
+  const scene=projectPortals(source.nodes,trees);
+  assert.equal(scene.status.get(portalId('p','back')),'cycle');
+  assert.equal(scene.status.get('missing'),'missing');
+  assert.equal(scene.edges[0].fromNode,'acportal||p||a');
+  assert.equal(scene.nodes.length,2);
+  assert.equal(source.nodes.length,2);
+});
+
+test('extraction retains group contents, both directions, slide start and original extension data',()=>{
+  const group={id:'g',type:'group' as const,x:-20,y:-20,width:200,height:200,collapsed:true};
+  const src=parseCanvas(JSON.stringify({...board,nodes:[group,node,{...node,id:'b',x:500}],edges:[
+    {id:'in',fromNode:'b',toNode:'a',label:'incoming'},
+    {id:'out',fromNode:'a',toNode:'b',color:'5'},
+    {id:'internal',fromNode:'a',toNode:'a'},
+  ]}));
+  const {child,parent,portal}=extractSelection(src,new Set(['g']),'Lab/A.canvas','Lab/B.canvas','p');
+  assert.deepEqual(child.nodes.map(n=>n.id),['g','a']);
+  assert.equal(child.edges[0].id,'internal');
+  assert.equal(parent.metadata?.startNode,'p');
+  assert.equal(child.metadata?.startNode,'a');
+  assert.equal(parent.metadata?.frontmatter,src.metadata?.frontmatter);
+  assert.equal(parent.edges.length,0);
+  assert.deepEqual(portal.interdimensionalEdges,[
+    {...src.edges[0],toNode:'acportal||p||a'},{...src.edges[1],fromNode:'acportal||p||a'},
+  ]);
+  assert.equal(extractionPath('Lab/A.canvas','Проект.canvas'),'Lab/Проект.canvas');
+  assert.equal(extractionPath('Lab/A.canvas','../доска'),undefined);
+  assert.deepEqual(readCanvas(serializeCanvas(parent)),parent);
+  const copied=duplicatePortalEdges(portal,new Map([['p','newP'],['b','newB']]),()=>crypto.randomUUID());
+  assert.deepEqual(copied.map(e=>[e.fromNode,e.toNode]),[['newB','acportal||newP||a'],['acportal||newP||a','newB']]);
+  assert.deepEqual(duplicatePortalEdges(portal,new Map([['p','newP']]),()=>crypto.randomUUID()),[]);
+});
+
+test('save extraction verifies the new file before the versioned source write and preserves it when the second write fails',async()=>{
+  const src=readCanvas(JSON.stringify(board));
+  const {parent,child}=extractSelection(src,new Set(['a']),'A.canvas','B.canvas','p');
+  for(const failure of ['create','verify','concurrent','source','none']){
+    let copy='',original=serializeCanvas(src),accepted=false,current=true;
+    const writes:string[]=[];
+    const result=await saveExtraction('A.canvas','old','B.canvas',child,parent,{
+      current:()=>current,
+      read:async()=>{if(failure==='concurrent')current=false;return {content:failure==='verify'?'{}':copy,version:'new'};},
+      write:async(path,content,version)=>{
+        writes.push(path+':'+version);
+        if(path==='B.canvas'){
+          if(failure==='create')throw Object.assign(Error(),{status:409});
+          copy=content;
+        }else{
+          if(failure==='source')throw Object.assign(Error(),{status:409});
+          original=content;
+        }
+        return {version:'new'};
+      },
+      accept:()=>{accepted=true;},
+    });
+    assert.equal(result,failure==='none'?'saved':failure==='create'?'exists':'copy');
+    assert.equal(accepted,failure==='none');
+    assert.equal(original,serializeCanvas(failure==='none'?parent:src));
+    assert.deepEqual(writes,['B.canvas:',...(['source','none'].includes(failure)?['A.canvas:old']:[])]);
+    if(failure!=='create')assert.equal(copy,serializeCanvas(child));
+  }
+});
+
+test('PDF pages retain their aspect ratios, order and pinned subpaths',()=>{
+  const pages=layoutPages('Doc.pdf',[{x:0,y:0,width:900,height:1200},{x:0,y:0,width:1200,height:900}],
+    {x:500,y:40},-1,()=>crypto.randomUUID());
+  assert.deepEqual(pages.map(n=>[pdfPage(n),pinned(n),n.ratio,n.y]),[[1,true,.75,40],[2,true,4/3,1300]]);
+  assert.equal(pages[1].subpath,'#page=2&pinned=true');
+});

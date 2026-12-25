@@ -31,6 +31,8 @@ export interface FileNode extends NodeBase {
   type: 'file';
   file: string;
   subpath?: string;
+  portal?: boolean;
+  interdimensionalEdges?: CanvasEdge[];
 }
 export interface LinkNode extends NodeBase {
   type: 'link';

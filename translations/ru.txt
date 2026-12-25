@@ -4338,6 +4338,142 @@ translation=Расширить карточку вправо
 original=Extend card left
 translation=Расширить карточку влево
 
+[canvas.portals]
+original=Canvas portals
+translation=Порталы между досками
+
+[canvas.portal]
+original=Toggle portal
+translation=Открыть или закрыть портал
+
+[canvas.openPortal]
+original=Open portal
+translation=Открыть портал
+
+[canvas.closePortal]
+original=Close portal
+translation=Закрыть портал
+
+[canvas.openBoard]
+original=Open canvas
+translation=Открыть доску
+
+[canvas.parentBoard]
+original=Back to parent canvas
+translation=Вернуться к исходной доске
+
+[canvas.portal.loading]
+original=Loading canvas…
+translation=Загрузка доски…
+
+[canvas.portal.missing]
+original=Could not open canvas
+translation=Не удалось открыть доску
+
+[canvas.portal.cycle]
+original=Circular reference
+translation=Циклическая ссылка
+
+[canvas.portal.limit]
+original=Preview limit reached
+translation=Превышен предел вложенности или размера
+
+[canvas.portal.empty]
+original=Empty canvas
+translation=Пустая доска
+
+[canvas.chooseBoard]
+original=Select a canvas card
+translation=Выберите карточку с доской Canvas
+
+[canvas.extract]
+original=Move selection to a new canvas
+translation=Перенести выделение на новую доску
+
+[canvas.selectionName]
+original=Selection
+translation=Выделение
+
+[canvas.newBoardName]
+original=Canvas name
+translation=Название доски
+
+[canvas.createBoard]
+original=Create canvas
+translation=Создать доску
+
+[canvas.invalidBoardName]
+original=Enter a valid filename
+translation=Введите допустимое имя файла
+
+[canvas.extracting]
+original=Creating canvas…
+translation=Создание доски…
+
+[canvas.extract.exists]
+original=A canvas with this name already exists.
+translation=Доска с таким именем уже существует.
+
+[canvas.extract.failed]
+original=Could not create the canvas.
+translation=Не удалось создать доску.
+
+[canvas.extract.changed]
+original=The source changed or could not be saved. Reopen it before trying again.
+translation=Исходная доска изменилась или её не удалось сохранить. Откройте её заново перед повторной попыткой.
+
+[canvas.extract.copy]
+original=A copy was created. The source update could not be confirmed. Check both canvases before retrying.
+translation=Копия создана. Не удалось подтвердить обновление исходной доски. Проверьте обе доски перед повторной попыткой.
+
+[canvas.extract.saved]
+original=Selection moved to
+translation=Выделение перенесено в
+
+[canvas.pdfPages]
+original=PDF pages
+translation=Страницы PDF
+
+[canvas.openPdf]
+original=Open PDF at this page
+translation=Открыть PDF на этой странице
+
+[canvas.pinPage]
+original=Pin PDF page
+translation=Закрепить страницу PDF
+
+[canvas.unpinPage]
+original=Unpin PDF page
+translation=Открепить страницу PDF
+
+[canvas.layoutPages]
+original=Arrange all PDF pages
+translation=Разложить PDF по страницам
+
+[canvas.annotate]
+original=Add a note over the page
+translation=Добавить пометку на странице
+
+[canvas.choosePdf]
+original=Select a PDF card
+translation=Выберите карточку PDF
+
+[canvas.previousPage]
+original=Previous page
+translation=Предыдущая страница
+
+[canvas.nextPage]
+original=Next page
+translation=Следующая страница
+
+[canvas.loadingPages]
+original=Loading PDF pages…
+translation=Загрузка страниц PDF…
+
+[canvas.pdfFailed]
+original=Could not load the PDF page
+translation=Не удалось загрузить страницу PDF
+
 [canvas.wrapSlide]
 original=Wrap selection in a slide
 translation=Поместить выделение на слайд
