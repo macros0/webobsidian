@@ -4,7 +4,7 @@ import {loadDraftScope, isDraftScopeCurrent, draftScopeEpoch} from './store';
 export type Template = {name:string; styleAttributes:Record<string,unknown>; color?:string; dynamicHeight?:boolean};
 const defaults = {
   textWidth:250, textHeight:60, fileWidth:400, fileHeight:260,
-  autoLinks:false, detailZoom:20, groupTools:true, focusTools:true,
+  presentations:true, directionalSlides:false, imageExport:true, fullscreen:true, autoLinks:false, detailZoom:20, groupTools:true, focusTools:true,
   grid:24, snap:false, dynamicHeight:false, styles:true, connections:true,
   colors:[] as string[], templates:[] as Template[],
 };
@@ -19,7 +19,7 @@ function read(key:string):CanvasSettings {
       const value = saved[field];
       if (Number.isInteger(value) && value >= (field==='grid'?4:60) && value<=4000) config[field]=value;
     }
-    for (const field of ['snap','dynamicHeight','styles','connections','groupTools','focusTools','autoLinks'] as const) {
+    for (const field of ['snap','dynamicHeight','styles','connections','groupTools','focusTools','presentations','directionalSlides','fullscreen','imageExport','autoLinks'] as const) {
       if (typeof saved[field]==='boolean') config[field]=saved[field];
     }
     if(Number.isInteger(saved.detailZoom) && saved.detailZoom>=0 && saved.detailZoom<=100) config.detailZoom=saved.detailZoom;

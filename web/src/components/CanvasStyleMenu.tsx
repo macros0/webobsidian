@@ -97,7 +97,7 @@ export function CanvasPreferences() {
     <h2>Canvas</h2>
     {failed && <span role="alert">{t('canvas.storage')}</span>}
     <fieldset disabled={!ready}>
-      {(['styles','connections','groupTools','focusTools','autoLinks','dynamicHeight','snap'] as const).map(key=><label key={key}>
+      {(['styles','connections','groupTools','focusTools','presentations','directionalSlides','fullscreen','imageExport','autoLinks','dynamicHeight','snap'] as const).map(key=><label key={key}>
         {t('canvas.'+key)}<input type="checkbox" checked={settings[key]} onChange={e=>update({[key]:e.target.checked})}/>
       </label>)}
       {(['textWidth','textHeight','fileWidth','fileHeight','grid'] as const).map(key=><label key={key}>

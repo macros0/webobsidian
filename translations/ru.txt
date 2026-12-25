@@ -4338,6 +4338,142 @@ translation=Расширить карточку вправо
 original=Extend card left
 translation=Расширить карточку влево
 
+[canvas.wrapSlide]
+original=Wrap selection in a slide
+translation=Поместить выделение на слайд
+
+[canvas.directionalSlides]
+original=Follow arrows by direction
+translation=Переходить по направлению стрелок
+
+[canvas.presentations]
+original=Presentations
+translation=Презентации
+
+[canvas.startPresentation]
+original=Start presentation
+translation=Начать показ
+
+[canvas.continuePresentation]
+original=Resume presentation
+translation=Продолжить показ
+
+[canvas.endPresentation]
+original=End presentation
+translation=Завершить показ
+
+[canvas.previousSlide]
+original=Previous slide
+translation=Предыдущий слайд
+
+[canvas.nextSlide]
+original=Next slide
+translation=Следующий слайд
+
+[canvas.addSlide]
+original=Add slide
+translation=Добавить слайд
+
+[canvas.slide]
+original=Slide
+translation=Слайд
+
+[canvas.setStart]
+original=Set as first slide
+translation=Сделать первым слайдом
+
+[canvas.missingStart]
+original=Select a card or group and set it as the first slide
+translation=Выберите карточку или группу и назначьте её первым слайдом
+
+[canvas.branch]
+original=Choose branch
+translation=Выбрать ветку
+
+[canvas.fullscreen]
+original=Fullscreen
+translation=Полноэкранный режим
+
+[canvas.imageExport]
+original=Image export
+translation=Экспорт изображений
+
+[canvas.exportImage]
+original=Export as image
+translation=Экспортировать как изображение
+
+[canvas.exportSelection]
+original=Export selection
+translation=Экспортировать выделение
+
+[canvas.exportScope]
+original=Area
+translation=Область
+
+[canvas.exportAll]
+original=Entire canvas
+translation=Вся доска
+
+[canvas.exportFormat]
+original=Format
+translation=Формат
+
+[canvas.exportScale]
+original=Scale
+translation=Масштаб
+
+[canvas.exportTheme]
+original=Theme
+translation=Тема
+
+[canvas.exportLight]
+original=Light
+translation=Светлая
+
+[canvas.exportDark]
+original=Dark
+translation=Тёмная
+
+[canvas.transparent]
+original=Transparent background
+translation=Прозрачный фон
+
+[canvas.hideContent]
+original=Hide content and labels
+translation=Скрыть содержимое и подписи
+
+[canvas.logo]
+original=Add WebObsidian logo
+translation=Добавить логотип WebObsidian
+
+[canvas.downloadImage]
+original=Download
+translation=Скачать
+
+[canvas.closeExport]
+original=Close export dialog
+translation=Закрыть окно экспорта
+
+[canvas.exporting]
+original=Preparing image…
+translation=Подготовка изображения…
+
+[canvas.emptyImage]
+original=Add a card before exporting
+translation=Добавьте карточку перед экспортом
+
+[canvas.exportUnavailable]
+original=Some cards could not be loaded
+translation=Часть карточек не удалось загрузить
+
+[canvas.exportSize]
+original=Image is too large. Reduce the scale or select fewer cards.
+translation=Изображение слишком большое. Уменьшите масштаб или выделите меньше карточек.
+
+[canvas.exportFailed]
+original=Could not export the image
+translation=Не удалось экспортировать изображение
+
 [canvas.properties]
 original=Canvas properties
 translation=Свойства доски

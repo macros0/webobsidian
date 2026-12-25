@@ -1,3 +1,6 @@
+import {CanvasPresentation} from './CanvasPresentation';
+import {CanvasExportDialog} from './CanvasExportDialog';
+import {startSlide,stepSlide,type SlideAction,type SlideHistory} from '../lib/canvasPresentation';
 import {CanvasProperties} from './CanvasProperties';
 import {autoEdges,linkedNotes} from '../lib/canvasLinks';
 import {useIndexStatus} from '../lib/indexStatus';
@@ -151,11 +154,24 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const [reveal,setReveal]=useState<string|string[]>();
   const [search,setSearch]=useState<{view:typeof view;sel:Sel;reveal:typeof reveal}|null>(null);
   const [rename,setRename]=useState<string>();
-  const readonly=reading || !!search;
+  const [presentation,setPresentation]=useState<{
+    history:SlideHistory; view:typeof view; sel:Sel; reveal:typeof reveal; focus:boolean;
+  }|null>(null);
+  const lastSlides=useRef<SlideHistory>();
+  const [exporting,setExporting]=useState<'all'|'selection'|null>(null);
+  const slide=presentation?.history.at(-1)?.node;
+  const readonly=reading || !!search || !!presentation || !!exporting;
   const blocked=useRef(false);
   blocked.current=readonly;
-  const visible=useMemo(()=>projectGroups(data.nodes,data.edges,reveal),[data.nodes,data.edges,reveal]);
-  const compact=view.scale*100<settings.detailZoom;
+  const visible=useMemo(()=>{
+    const nodes=slide?data.nodes.map(n=>n.id===slide && n.type==='group' && n.collapsed?{...n,collapsed:false}:n):data.nodes;
+    const projection=projectGroups(nodes,data.edges,slide??reveal);
+    if(!slide)return projection;
+    const ids=withMembers(projection.nodes,new Set([slide]));
+    return {...projection,nodes:projection.nodes.filter(n=>ids.has(n.id)),
+      edges:projection.edges.filter(e=>ids.has(e.fromNode)&&ids.has(e.toNode))};
+  },[data.nodes,data.edges,reveal,slide]);
+  const compact=!presentation && view.scale*100<settings.detailZoom;
   const focused=focus && settings.focusTools && sel.nodes.size===1;
   useEffect(()=>{
     if(sel.nodes.size!==1 || !settings.focusTools) setFocus(false);
@@ -245,6 +261,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       drag.current = null;
       beforeDrag.current = null;
       setSearch(null);
+      setPresentation(null);
+      setExporting(null);
+      lastSlides.current=undefined;
       setProperties(false);
       setReveal(undefined);
       setRename(undefined);
@@ -291,6 +310,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   useEffect(() => {
     const vp = vpRef.current;
     if (!vp) return;
+    if(presentation || exporting)return;
     const pts = new Map<number, { x: number; y: number }>();
     let start: { dist: number; cx: number; cy: number; tx: number; ty: number; scale: number } | null = null;
     const snapshot = () => {
@@ -345,7 +365,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       vp.removeEventListener('pointerup', up, { capture: true } as any);
       vp.removeEventListener('pointercancel', up, { capture: true } as any);
     };
-  }, [reading,lockPan,lockZoom]);
+  }, [reading,lockPan,lockZoom,presentation,exporting]);
 
   // Reliable "tap/click outside → save the editing card" for ALL platforms.
   // Android Chrome frequently does NOT fire a textarea blur when the soft keyboard is
@@ -432,7 +452,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable);
     const down = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (properties || e.defaultPrevented || useStore.getState().paletteOpen || useStore.getState().settingsOpen) return;
+      if (presentation || exporting || properties || e.defaultPrevented || useStore.getState().paletteOpen || useStore.getState().settingsOpen) return;
       if(e.target instanceof HTMLElement && e.target!==document.body && !vpRef.current?.contains(e.target)) return;
       if (mod && !e.shiftKey && e.key.toLowerCase()==='f') {
         e.preventDefault();
@@ -487,7 +507,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       window.removeEventListener('keyup', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingNode,sel,search,focus,readonly,visible,settings,properties]);
+  }, [editingNode,sel,search,focus,readonly,visible,settings,properties,presentation,exporting]);
 
   const toCanvas = (clientX: number, clientY: number) => {
     const r = vpRef.current!.getBoundingClientRect();
@@ -631,6 +651,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     ];
     const items: ContextMenuItem[] = [
       {label:uiText('canvas.copyCard'),icon:'link',onClick:()=>copyCard(node.id)},
+      ...(settings.presentations?[{label:uiText('canvas.wrapSlide'),onClick:()=>command('wrapSlide')}]:[]),
+      ...(!multi && settings.presentations?[{label:uiText('canvas.setStart'),onClick:()=>command('setStart')}]:[]),
+      ...(settings.imageExport?[{label:uiText('canvas.exportSelection'),onClick:()=>command('exportSelection')}]:[]),
       ...(node.type==='file' ? [
         {label:uiText('canvas.pullIncoming'),onClick:()=>void pullNotes('pullIncoming')},
         {label:uiText('canvas.pullOutgoing'),onClick:()=>void pullNotes('pullOutgoing')},
@@ -975,7 +998,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   // ---- Pointer handling on the viewport ------------------------------------
   const onViewportPointerDown = (e: React.PointerEvent) => {
-    if(reading && lockPan) return;
+    if(presentation || exporting || reading && lockPan) return;
     // Middle- or right-drag pans from anywhere (Obsidian parity), even over a node.
     if (e.button === 1 || e.button === 2) {
       try { vpRef.current?.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -1256,7 +1279,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const onWheel = (e: React.WheelEvent) => {
-    if(reading && lockZoom) return;
+    if(presentation || exporting || reading && lockZoom) return;
     // Plain wheel zooms toward the cursor, like Obsidian Canvas.
     const r = vpRef.current!.getBoundingClientRect();
     const px = e.clientX - r.left;
@@ -1532,7 +1555,116 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     if(settings.autoLinks && !readonly) void syncEdges(false);
   },[settings.autoLinks,readonly,fileSignature,revision]);
 
+  const stopPresentation=useCallback(()=>{
+    if(!presentation)return;
+    lastSlides.current=presentation.history;
+    setView(presentation.view);
+    setReveal(presentation.reveal);
+    setSel(presentation.sel);
+    setFocus(presentation.focus);
+    setPresentation(null);
+  },[presentation]);
+
+  const toggleFullscreen=()=>{
+    const vp=vpRef.current;
+    if(!vp)return;
+    if(document.fullscreenElement===vp)void document.exitFullscreen().catch(()=>{});
+    else void vp.requestFullscreen?.().catch(()=>{});
+  };
+
+  const startPresentation=(resume:boolean)=>{
+    if(!settings.presentations)return;
+    const history=startSlide(data,resume?lastSlides.current:undefined);
+    if(!history)return notify(uiText('canvas.missingStart'));
+    const snapshot=search??{view:viewRef.current,sel:selRef.current,reveal};
+    changeMode();
+    setSearch(null);
+    setPresentation({...snapshot,history,focus});
+    setSel(EMPTY_SEL);
+    setFocus(false);
+    setHoverNode(null);
+    if(settings.fullscreen)toggleFullscreen();
+  };
+
+  const moveSlide=(action:SlideAction)=>{
+    setPresentation(current=>current?{...current,history:stepSlide(data,current.history,action)}:null);
+  };
+
+  useEffect(()=>{
+    if(!presentation)return;
+    const vp=vpRef.current;
+    let entered=document.fullscreenElement===vp;
+    const onChange=()=>{
+      if(document.fullscreenElement===vp)entered=true;
+      else if(entered)stopPresentation();
+    };
+    document.addEventListener('fullscreenchange',onChange);
+    return ()=>document.removeEventListener('fullscreenchange',onChange);
+  },[presentation,stopPresentation]);
+
+  const presenting=!!presentation;
+  useLayoutEffect(()=>{
+    if(!presenting)return;
+    const vp=vpRef.current;
+    const world=vp?.querySelector<HTMLElement>('.canvas-world');
+    if(world)world.inert=true;
+    return ()=>{
+      if(world)world.inert=false;
+      if(vp && document.fullscreenElement===vp)void document.exitFullscreen().catch(()=>{});
+    };
+  },[presenting]);
+
+  useLayoutEffect(()=>{
+    if(!slide)return;
+    const vp=vpRef.current!;
+    const node=data.nodes.find(n=>n.id===slide);
+    if(!node){stopPresentation();return;}
+    const fit=()=>{
+      const width=vp.clientWidth,height=vp.clientHeight;
+      const scale=Math.max(.01,Math.min(3,(width-48)/node.width,(height-116)/node.height));
+      setView({scale,tx:width/2-(node.x+node.width/2)*scale,ty:(height-60)/2-(node.y+node.height/2)*scale});
+    };
+    fit();
+    const observer=new ResizeObserver(fit);
+    observer.observe(vp);
+    return ()=>observer.disconnect();
+  },[slide,data.nodes,stopPresentation]);
+
+  const addSlide=(wrap:boolean)=>{
+    const board=dataRef.current;
+    const selection=wrap?nodesBBox(board.nodes.filter(n=>sel.nodes.has(n.id))):null;
+    if(wrap&&!selection)return notify(uiText('canvas.selectOne'));
+    const bounds=nodesBBox(board.nodes);
+    const center=viewCenter();
+    const ratio=16/9;
+    const width=selection?Math.ceil(Math.max(selection.width+40,(selection.height+40)*ratio)):1200;
+    const height=selection?Math.ceil(width/ratio):675;
+    const node:CanvasNode={id:newId(),type:'group',label:uiText('canvas.slide'),width,height,ratio,
+      x:selection?selection.x-20:Math.round(bounds?bounds.x+bounds.width+120:center.x-600),
+      y:selection?selection.y-20:Math.round(bounds?bounds.y:center.y-337)};
+    const metadata={...board.metadata,version:board.metadata?.version??'1.0-1.0',
+      startNode:startSlide(board)?board.metadata?.startNode:node.id};
+    commit({...board,metadata,nodes:[node,...board.nodes]});
+    setSel({nodes:new Set([node.id]),edges:new Set()});
+    zoomBounds(node);
+  };
+
   const command = (action:CanvasCommand) => {
+    if(exporting)return;
+    if(presentation){
+      if(action==='endPresentation')stopPresentation();
+      if(action==='nextSlide'||action==='previousSlide')moveSlide(action==='nextSlide'?'next':'previous');
+      return;
+    }
+    if(action==='startPresentation'||action==='continuePresentation')return startPresentation(action==='continuePresentation');
+    if(action==='exportImage'||action==='exportSelection'){
+      if(!settings.imageExport)return;
+      if(!data.nodes.length)return notify(uiText('canvas.emptyImage'));
+      if(action==='exportSelection'&&!sel.nodes.size&&!sel.edges.size)return notify(uiText('canvas.selectOne'));
+      changeMode();
+      setExporting(action==='exportSelection'?'selection':'all');
+      return;
+    }
     if(action==='properties') {if(search)closeSearch();changeMode();setProperties(!properties);return;}
     if(action==='copyCard') return selectedNodes.length===1?copyCard(selectedNodes[0].id):notify(uiText('canvas.selectOne'));
     if(action==='find') return openSearch();
@@ -1555,6 +1687,16 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       return;
     }
     if(readonly) return notify(uiText('canvas.readBlocked'));
+    if(action==='addSlide'||action==='wrapSlide'||action==='setStart'){
+      if(!settings.presentations)return;
+      changeMode();
+      if(action!=='setStart')return addSlide(action==='wrapSlide');
+      if(selectedNodes.length!==1)return notify(uiText('canvas.selectOne'));
+      const board=dataRef.current;
+      commit({...board,metadata:{...board.metadata,version:board.metadata?.version??'1.0-1.0',startNode:selectedNodes[0].id}});
+      lastSlides.current=undefined;
+      return;
+    }
     if(action==='syncEdges') return void syncEdges(true);
     if(action==='pullIncoming'||action==='pullOutgoing') return void pullNotes(action);
     if(action==='group') return createGroup();
@@ -1624,7 +1766,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   return (
     <div
-      className={`canvas-view ${focused?'canvas-focus':''} ${readonly?'canvas-readonly':''}`}
+      className={`canvas-view ${presentation?'canvas-presenting':''} ${focused?'canvas-focus':''} ${readonly?'canvas-readonly':''}`}
       ref={vpRef}
       style={gridStyle}
       onPointerDown={onViewportPointerDown}
@@ -1644,6 +1786,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
           return (
             <div
               key={n.id}
+              data-start={settings.presentations && !presentation && data.metadata?.startNode===n.id || undefined}
               className={`canvas-node canvas-group ${n.type==='group' && n.collapsed?'canvas-collapsed':''} ${sel.nodes.has(n.id) ? 'selected' : ''}`}
               style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--c': col ?? 'var(--text-faint)' } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
@@ -1819,6 +1962,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
           return (
             <div
               key={n.id}
+              data-start={settings.presentations && !presentation && data.metadata?.startNode===n.id || undefined}
               className={`canvas-node canvas-${n.type} ${selected ? 'selected' : ''} ${shaped?`canvas-shaped canvas-shape-${form.shape} canvas-border-${form.border}`:''}`}
               style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--canvas-node-height': `${n.height}px`, ...(col ? ({ '--c': col, borderColor: col } as React.CSSProperties) : {}) } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
@@ -1996,7 +2140,25 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       {properties && <CanvasProperties readonly={readonly} properties={(data.metadata?.frontmatter??{}) as Record<string,unknown>}
         close={()=>setProperties(false)} save={frontmatter=>commit({...data,metadata:{...data.metadata,version:data.metadata?.version??'1.0-1.0',frontmatter}})}/>}
       {search && <CanvasSearch data={data} show={showMatch} close={closeSearch}/>}
-      <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
+      {presentation && <CanvasPresentation data={data} history={presentation.history} step={moveSlide}
+        stop={stopPresentation} fullscreen={toggleFullscreen} directional={settings.directionalSlides}/>}
+      {exporting && <CanvasExportDialog data={data} path={activePath??''} selection={sel}
+        colors={settings.colors} selectedOnly={exporting==='selection'} close={()=>setExporting(null)}/>}
+      {!presentation && <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
+        {settings.presentations && <button title={uiText('canvas.presentations')} onClick={e=>{
+          const rect=e.currentTarget.getBoundingClientRect();
+          const items:ContextMenuItem[]=[
+            {label:uiText('canvas.startPresentation'),onClick:()=>command('startPresentation')},
+            ...(lastSlides.current?[{label:uiText('canvas.continuePresentation'),onClick:()=>command('continuePresentation')}]:[]),
+            ...(!readonly?[{label:uiText('canvas.addSlide'),onClick:()=>command('addSlide')},
+              ...(selectedNodes.length?[{label:uiText('canvas.wrapSlide'),onClick:()=>command('wrapSlide')}]:[]),
+              ...(selectedNodes.length===1?[{label:uiText('canvas.setStart'),onClick:()=>command('setStart')}]:[])]:[]),
+          ];
+          openContextMenu({x:rect.left,y:rect.bottom,items});
+        }}><Icon name="play" size={16}/></button>}
+        {settings.imageExport && <button title={uiText('canvas.exportImage')} onClick={()=>command('exportImage')}>
+          <Icon name="download" size={16}/>
+        </button>}
         <button title={uiText('canvas.properties')} aria-pressed={properties} onClick={()=>command('properties')}><Icon name="list" size={16}/></button>
         <button title={uiText('canvas.find')} onClick={openSearch}><Icon name="search" size={16}/></button>
         {settings.focusTools && <button title={uiText('canvas.focus')} aria-pressed={focused} onClick={()=>command('focus')}>
@@ -2013,9 +2175,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
             <Icon name="zoom-in" size={16}/>
           </button>
         </>}
-      </div>
+      </div>}
       {/* Zoom / control toolbar (bottom-left) */}
-      <div className="canvas-toolbar canvas-toolbar-zoom" onPointerDown={(e) => e.stopPropagation()}>
+      {!presentation && <div className="canvas-toolbar canvas-toolbar-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button disabled={reading && lockZoom} title={uiText("commands.zoom-out")} onClick={() => zoomBy(1 / 1.2)}><Icon name="indent-decrease" size={16} /></button>
         <button disabled={reading && lockZoom} title={uiText("webobsidian.reset-zoom-100-8e1bda")} className="canvas-zoom-pct" onClick={resetZoom}>{Math.round(view.scale * 100)}%</button>
         <button disabled={reading && lockZoom} title={uiText("commands.zoom-in")} onClick={() => zoomBy(1.2)}><Icon name="indent-increase" size={16} /></button>
@@ -2025,7 +2187,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         <button title={uiText("webobsidian.undo-z-b35df2")} disabled={readonly || undoStack.current.length === 0} onClick={undo}><Icon name="undo" size={16} /></button>
         <button title={uiText("webobsidian.redo-z-b09f9e")} disabled={readonly || redoStack.current.length === 0} onClick={redo}><Icon name="redo" size={16} /></button>
         <span style={{ display: 'none' }}>{histV}</span>
-      </div>
+      </div>}
 
       {/* Add toolbar (bottom-center) — card / note / image, like Obsidian */}
       {!readonly && <div className="canvas-toolbar canvas-toolbar-add" onPointerDown={(e) => e.stopPropagation()}>

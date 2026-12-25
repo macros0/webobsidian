@@ -134,3 +134,29 @@ test('public view and description omit collapsed content',async()=>{
   assert.equal(canvasDescription(raw),'Visible');
   assert.equal(canvasFirstImage(raw),null);
 });
+
+import {startSlide,stepSlide,slideChoices} from '../src/lib/canvasPresentation';
+
+test('presentation orders numeric branches, follows cycles and resumes on a valid slide',()=>{
+  const data=parseCanvas(JSON.stringify({...board,nodes:[node,{...node,id:'b'},{...node,id:'c'}],edges:[
+    {id:'ten',fromNode:'a',toNode:'c',label:'10',fromSide:'top',fromEnd:'arrow'},
+    {id:'two',fromNode:'a',toNode:'b',label:'2'},
+    {id:'cycle',fromNode:'b',toNode:'a'},
+    {id:'plain',fromNode:'a',toNode:'b',toEnd:'none'},
+    {id:'broken',fromNode:'a',toNode:'missing',label:'1'},
+  ]}));
+  assert.deepEqual(slideChoices(data,'a').map(edge=>edge.id),['two','ten']);
+  const start=startSlide(data)!;
+  const second=stepSlide(data,start,'next');
+  const loop=stepSlide(data,second,'next');
+  const end=stepSlide(data,loop,'next');
+  assert.deepEqual(end.map(step=>step.node),['a','b','a','c']);
+  assert.deepEqual(stepSlide(data,end,'previous'),loop);
+  assert.deepEqual(stepSlide(data,start,{edge:'ten'}).at(-1)?.node,'c');
+  assert.equal(stepSlide(data,start,{side:'top'}).at(-1)?.node,'c');
+  assert.equal(stepSlide(data,end,'next').at(-1)?.node,'a');
+  assert.equal(stepSlide(data,end,{side:'right'}),end);
+  assert.equal(startSlide(data,end),end);
+  assert.deepEqual(startSlide({...data,nodes:[node]},end),start);
+  assert.equal(startSlide({...data,metadata:{startNode:'missing'}}),undefined);
+});
