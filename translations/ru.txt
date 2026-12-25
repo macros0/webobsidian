@@ -4323,20 +4323,20 @@ original=Clone card left
 translation=Клонировать карточку влево
 
 [canvas.expand-up]
-original=Extend card up
-translation=Расширить карточку вверх
+original=Decrease card height
+translation=Уменьшить высоту карточки
 
 [canvas.expand-down]
-original=Extend card down
-translation=Расширить карточку вниз
+original=Increase card height
+translation=Увеличить высоту карточки
 
 [canvas.expand-right]
-original=Extend card right
-translation=Расширить карточку вправо
+original=Increase card width
+translation=Увеличить ширину карточки
 
 [canvas.expand-left]
-original=Extend card left
-translation=Расширить карточку влево
+original=Decrease card width
+translation=Уменьшить ширину карточки
 
 [canvas.cssclasses]
 original=Canvas classes
@@ -4417,6 +4417,14 @@ translation=В файле нет поддерживаемых стилей, ша
 [canvas.applyImport]
 original=Import
 translation=Импортировать
+
+[canvas.directionShortcuts]
+original=Arrow key shortcuts for navigation, cloning and resizing
+translation=Стрелки для перехода, клонирования и изменения размера
+
+[canvas.firstSlide]
+original=Start slide
+translation=Первый слайд
 
 [canvas.portals]
 original=Canvas portals

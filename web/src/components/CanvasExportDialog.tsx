@@ -9,15 +9,18 @@ type Props = {
   selectedOnly:boolean;
   colors:string[];
   customStyles:ExportOptions['customStyles'];
+  portals:ExportOptions['portals'];
+  scope:string;
+  pdfPages:Map<string,number>;
   path:string;
   close:()=>void;
 };
 
-export function CanvasExportDialog({data,selection,selectedOnly,colors,customStyles,path,close}:Props) {
+export function CanvasExportDialog({data,selection,selectedOnly,colors,customStyles,portals,scope,pdfPages,path,close}:Props) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState(selectedOnly);
   const [options,setOptions]=useState<ExportOptions>(()=>({
-    format:'png',scale:1,transparent:false,hideContent:false,logo:false,colors,customStyles,
+    format:'png',scale:1,transparent:false,hideContent:false,logo:false,colors,customStyles,portals,scope,pdfPages,
     theme:document.querySelector('.theme-dark,.theme-ctp-mocha,.theme-ctp-frappe,.theme-ctp-macchiato')?'dark':'light',
   }));
   const [busy,setBusy]=useState(false);
@@ -68,7 +71,7 @@ export function CanvasExportDialog({data,selection,selectedOnly,colors,customSty
         </label>
         {options.format==='png' && <label>{t('canvas.exportScale')}
           <select value={options.scale} onChange={e=>update({scale:Number(e.target.value)})}>
-            {[1,2,3].map(scale=><option key={scale} value={scale}>{scale}×</option>)}
+            {[0.2,0.5,1,1.5,2,3,4,5].map(scale=><option key={scale} value={scale}>{scale}×</option>)}
           </select>
         </label>}
         <label>{t('canvas.exportTheme')}

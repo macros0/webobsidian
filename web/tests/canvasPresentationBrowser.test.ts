@@ -26,7 +26,7 @@ const nodes=[
 const edges=[
  {id:'ten',fromNode:'g',toNode:'c',fromSide:'right',toSide:'left',label:'10'},
  {id:'two',fromNode:'g',toNode:'b',fromSide:'right',toSide:'left',label:'2'},
- {id:'back',fromNode:'b',toNode:'g',fromSide:'bottom',toSide:'bottom',label:'Private label '.repeat(16)}
+ {id:'back',fromNode:'c',toNode:'g',fromSide:'bottom',toSide:'bottom',label:'Private label '.repeat(16)}
 ];
 const original=JSON.stringify({metadata:{version:'1.0-1.0',frontmatter:{secret:true}},nodes,edges});
 let reads=0;
@@ -62,17 +62,17 @@ window.run=async()=>{
  await command('startPresentation');
  check(fullscreen===1&&select('.canvas-presenting')&&select('.canvas-text')&&!select('.canvas-file'),'fullscreen fallback and collapsed slide');
  check(select('.canvas-world').inert,'slide is protected from editing');
- check([...select('.canvas-presentation-controls select').options].slice(1).map(o=>o.value).join()=== 'two,ten','numbered branches');
+ check([...select('.canvas-presentation-controls select').options].slice(1).map(o=>o.value).join()=== 'ten,two','numbered branches');
  await key('PageDown');
- check(select('.canvas-file')&&!select('.canvas-link'),'first branch');
+ check(select('.canvas-link')&&!select('.canvas-file'),'first branch');
  await key('PageUp');check(select('.canvas-text'),'previous slide');
  await key('ArrowRight');await key('PageDown');await key('PageDown');
- check(select('.canvas-link'),'loop follows remaining branch');
+ check(select('.canvas-file'),'loop follows remaining branch');
  await key('Escape');
  check(!select('.canvas-presenting')&&select('.canvas-group.selected')&&!select('.canvas-text'),'restored selection and collapsed group');
  check(select('.canvas-world').style.transform===transform&&useStore.getState().content===saved,'restored zoom and original bytes');
  await command('continuePresentation');
- check(select('.canvas-link'),'resumed');
+ check(select('.canvas-file'),'resumed');
  await command('endPresentation');
  vp.requestFullscreen=request;
  await command('startPresentation');

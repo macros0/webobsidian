@@ -78,9 +78,9 @@ export function knownAttributes(item:CanvasNode|CanvasEdge,styles:CanvasStyle[])
   const fields:Record<string,string[]>='type' in item?{shape:shapes,border:borders,textAlign:['left','center','right']}:
     {path:lines,arrow:arrows,pathfindingMethod:methods};
   for(const [key,allowed] of Object.entries(fields)){
-    if(typeof source?.[key]==='string' && allowed.includes(source[key]))attrs[key]=source[key];
+    if(source?.[key]===null || typeof source?.[key]==='string' && allowed.includes(source[key]))attrs[key]=source[key];
   }
-  if('type' in item && item.type==='text')attrs.textAlign=alignment(item);
+  if('type' in item && item.type==='text' && attrs.textAlign!==null)attrs.textAlign=alignment(item);
   for(const style of styles)if(source?.[style.key]===style.value)attrs[style.key]=style.value;
   return attrs;
 }

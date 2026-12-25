@@ -4,22 +4,10 @@ export type SlideStep = {node:string;edge?:string};
 export type SlideHistory = SlideStep[];
 export type SlideAction = 'next'|'previous'|{edge:string}|{side:CanvasSide};
 
-function rank(edge:CanvasEdge) {
-  const value=edge.label?.trim()??'';
-  return /^\d+$/.test(value)?Number(value):Infinity;
-}
-
 export function slideChoices(data:CanvasData,current:string) {
   const nodes=new Set(data.nodes.map(n=>n.id));
-  const choices:CanvasEdge[]=[];
-  for(const edge of data.edges) {
-    if(edge.fromNode===current && edge.toEnd!=='none' && nodes.has(edge.toNode))choices.push(edge);
-    else if(edge.toNode===current && edge.fromEnd==='arrow' && nodes.has(edge.fromNode)) {
-      choices.push({...edge,fromNode:current,toNode:edge.fromNode,fromSide:edge.toSide,toSide:edge.fromSide});
-    }
-  }
-  return choices.sort((a,b)=>rank(a)-rank(b) || Number(!a.label)-Number(!b.label) ||
-    (a.label??'').localeCompare(b.label??'',undefined,{numeric:true}));
+  return data.edges.filter(edge=>edge.fromNode===current && nodes.has(edge.toNode))
+    .sort((a,b)=>Number(!a.label)-Number(!b.label) || (a.label??'').localeCompare(b.label??''));
 }
 
 export function stepSlide(data:CanvasData,history:SlideHistory,action:SlideAction):SlideHistory {
@@ -28,9 +16,19 @@ export function stepSlide(data:CanvasData,history:SlideHistory,action:SlideActio
   if(!current) return history;
   const choices=slideChoices(data,current.node);
   const used=new Set(history.map(step=>step.edge));
-  const candidates=action==='next'?choices:'side' in action?choices.filter(e=>e.fromSide===action.side):[];
-  const edge=typeof action==='object' && 'edge' in action?choices.find(e=>e.id===action.edge):
-    candidates.find(e=>!used.has(e.id))??candidates.at(-1);
+  const next=(edges:CanvasEdge[])=>edges.find(e=>!used.has(e.id))??edges.at(-1);
+  let edge:CanvasEdge|undefined;
+  if(action==='next')edge=next(choices);
+  else if('edge' in action)edge=choices.find(e=>e.id===action.edge);
+  else {
+    edge=next(choices.filter(e=>e.fromSide===action.side));
+    if(!edge) {
+      const reverse=next(data.edges.filter(e=>e.toNode===current.node && e.toEnd!=='none' &&
+        e.toSide===action.side && data.nodes.some(n=>n.id===e.fromNode)));
+      if(reverse)return [...history,{node:reverse.fromNode,edge:reverse.id}];
+      edge=next(choices);
+    }
+  }
   return edge?[...history,{node:edge.toNode,edge:edge.id}]:history;
 }
 

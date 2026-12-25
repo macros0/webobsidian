@@ -29,11 +29,12 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
     return <label>{label(field)}
       <select value={value} onChange={event=>{
         const next=event.target.value;
+        const attribute=next===values[0]?null:next;
         if(node) changeNodes(n=>({
-          ...n,styleAttributes:{...n.styleAttributes,[field]:next},
+          ...n,styleAttributes:{...n.styleAttributes,[field]:attribute},
           ...(field==='textAlign' && 'textAlign' in n?{textAlign:next}:{}),
         } as CanvasNode));
-        else changeEdges(e=>({...e,styleAttributes:{...e.styleAttributes,[field]:next}}));
+        else changeEdges(e=>({...e,styleAttributes:{...e.styleAttributes,[field]:attribute}}));
       }}>
         {!value && <option value="" disabled>—</option>}
         {values.map(v=><option key={v} value={v}>{label(v)}</option>)}
@@ -67,8 +68,7 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
   function setCustom(key:string,value:string) {
     const updateStyle=(item:CanvasNode|CanvasEdge)=>{
       const attrs={...item.styleAttributes};
-      if(value)attrs[key]=value;
-      else delete attrs[key];
+      attrs[key]=value||null;
       return attrs;
     };
     if(node)changeNodes(n=>({...n,styleAttributes:updateStyle(n)}));
@@ -76,7 +76,7 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
   }
   return <div className="canvas-style-panel">
     {node && cards && settings.styles && <>
-      {options('shape',shapes)}
+      {text && options('shape',shapes)}
       {options('border',borders)}
       {text && options('textAlign',['left','center','right'])}
       {text && <label>{label('dynamicHeight')}<input type="checkbox" checked={nodes.every(n=>n.dynamicHeight)}
@@ -129,7 +129,7 @@ export function CanvasPreferences() {
     <h2>Canvas</h2>
     {failed && <span role="alert">{t('canvas.storage')}</span>}
     <fieldset disabled={!ready}>
-      {(['styles','connections','groupTools','focusTools','portals','pdfPages','presentations','directionalSlides','fullscreen','imageExport','autoLinks','dynamicHeight','snap'] as const).map(key=><label key={key}>
+      {(['styles','connections','groupTools','focusTools','portals','pdfPages','presentations','directionalSlides','directionShortcuts','fullscreen','imageExport','autoLinks','dynamicHeight','snap'] as const).map(key=><label key={key}>
         {t('canvas.'+key)}<input type="checkbox" checked={settings[key]} onChange={e=>update({[key]:e.target.checked})}/>
       </label>)}
       {(['textWidth','textHeight','fileWidth','fileHeight','grid'] as const).map(key=><label key={key}>

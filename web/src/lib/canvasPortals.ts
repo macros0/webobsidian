@@ -83,15 +83,29 @@ export type PortalScene = {
   owners:Map<string,string>;
 };
 
+function portalLayer(tree:PortalTree) {
+  const projection=projectGroups(tree.data!.nodes,tree.data!.edges);
+  // A cyclic reference can carry an inflated frame from another editor. Its
+  // preview is a placeholder, independent of the last saved size of that frame.
+  const nodes=projection.nodes.map(node=>tree.children.get(node.id)?.status==='cycle'
+    ?{...node,width:200,height:200}:node);
+  return {...projection,nodes};
+}
+
+export function portalDimensions(tree:PortalTree) {
+  const bounds=tree.data && nodesBBox(portalLayer(tree).nodes);
+  return bounds?portalFrame(bounds):undefined;
+}
+
 export function projectPortals(nodes:CanvasNode[],trees:Map<string,PortalTree>):PortalScene {
   const scene:PortalScene={nodes:[],edges:[],status:new Map(),scale:new Map(),owners:new Map()};
   function project(frame:FileNode,tree:PortalTree,owner:string,factor:number) {
     scene.status.set(frame.id,tree.status);
     if(!tree.data)return;
-    const layer=projectGroups(tree.data.nodes,tree.data.edges);
+    const layer=portalLayer(tree);
     const bounds=nodesBBox(layer.nodes);
     if(!bounds)return;
-    const pad=16*factor,header=30*factor;
+    const pad=Math.min(50*factor,frame.width/4,frame.height/4),header=pad;
     const scale=Math.min((frame.width-2*pad)/bounds.width,(frame.height-pad-header)/bounds.height);
     if(!Number.isFinite(scale)||scale<=0)return;
     const x=frame.x+(frame.width-bounds.width*scale)/2;

@@ -1,5 +1,7 @@
 import {api} from './api';
 import {gemIcon} from '../components/Icon';
+import {isPortal,portalEdges,portalOwner,type PortalScene} from './canvasPortals';
+import {acquirePdf,pdfPage} from './canvasPdf';
 import {type CanvasData,type CanvasNode,type Rect} from './canvas';
 import {activeStyles,appearanceOf,boardClasses,paletteColor,type CanvasStyle} from './canvasAppearance';
 import {projectGroups,withMembers} from '../../../server/src/services/canvasGroups';
@@ -9,13 +11,22 @@ import {renderMarkdown} from './markdown';
 export type ExportOptions = {
   format:'svg'|'png'; scale:number; transparent:boolean; hideContent:boolean; logo:boolean;
   theme:'light'|'dark'; colors:string[]; customStyles?:CanvasStyle[];
+  portals?:PortalScene; scope?:string; pdfPages?:Map<string,number>;
 };
 export type ExportSelection = {nodes:Set<string>;edges:Set<string>};
 
-export function exportScope(data:CanvasData,selection?:ExportSelection) {
-  const {nodes,edges}=projectGroups(data.nodes,data.edges);
+export function exportScope(data:CanvasData,selection?:ExportSelection,portals?:PortalScene) {
+  const projection=projectGroups(data.nodes,data.edges);
+  const nodes=[...projection.nodes],edges=[...projection.edges];
+  if(portals) {
+    const frames=nodes.filter(isPortal);
+    const visible=new Set(frames.map(n=>n.id));
+    nodes.push(...portals.nodes.filter(n=>visible.has(portals.owners.get(n.id)!)));
+    edges.push(...portals.edges,...frames.flatMap(portalEdges));
+  }
   if(!selection) return {nodes,edges};
-  const ids=withMembers(nodes,selection.nodes);
+  const ids=withMembers(projection.nodes,selection.nodes);
+  for(const node of nodes)if(ids.has(portalOwner(node.id)??''))ids.add(node.id);
   for(const edge of edges) {
     if(selection.edges.has(edge.id)) {ids.add(edge.fromNode);ids.add(edge.toNode);}
   }
@@ -101,8 +112,24 @@ async function cardText(node:CanvasNode) {
   return (template.content.textContent??'').trim();
 }
 
-async function imageCard(node:CanvasNode) {
-  if(node.type!=='file'||!/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(node.file))return;
+async function imageCard(node:CanvasNode,options:ExportOptions) {
+  if(node.type!=='file')return;
+  if(/\.pdf$/i.test(node.file)) {
+    const handle=acquirePdf(node.file,options.scope??'');
+    try {
+      const pdf=await handle.document;
+      const page=await pdf.getPage(options.pdfPages?.get(node.id)??pdfPage(node));
+      const base=page.getViewport({scale:1});
+      const scale=Math.min(4096/Math.max(base.width,base.height),Math.max(1.5,options.scale*node.width/base.width));
+      const viewport=page.getViewport({scale});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.ceil(viewport.width);
+      canvas.height=Math.ceil(viewport.height);
+      await page.render({canvas,viewport}).promise;
+      return canvas.toDataURL('image/png');
+    } finally {handle.release();}
+  }
+  if(!/\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(node.file))return;
   const response=await fetch(api.rawUrl(node.file));
   if(!response.ok)throw Error('image');
   const url=URL.createObjectURL(await response.blob());
@@ -129,7 +156,7 @@ function addArrow(defs:SVGDefsElement,arrow:string,color:string) {
 }
 
 export async function exportCanvas(data:CanvasData,options:ExportOptions,selection?:ExportSelection) {
-  const {nodes,edges}=exportScope(data,selection);
+  const {nodes,edges}=exportScope(data,selection,options.portals);
   if(!nodes.length)throw Error('empty');
   const dark=options.theme==='dark';
   const bg=dark?'#202124':'#ffffff',ink=dark?'#f1f3f5':'#202124';
@@ -149,7 +176,7 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
   let unavailable=0;
   for(const node of ordered) {
     const {x,y,width,height}=node;
-    const group=node.type==='group';
+    const group=node.type==='group'||isPortal(node);
     const layer=element('g',{transform:`translate(${x} ${y})`});
     (group?groups:cards).append(layer);
     const form=outline(node);
@@ -165,7 +192,7 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
     }
     if(options.hideContent)continue;
     try {
-      const image=await imageCard(node);
+      const image=await imageCard(node,options);
       if(image) {
         const clip=element('clipPath',{id:'clip'+defs.childElementCount});
         clip.append(element('path',{d:form.path}));
@@ -176,7 +203,8 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
       const text=await cardText(node);
       if(group) {
         measure.font='16px Arial';
-        const box={x:4,y:node.collapsed?0:-26,width:Math.max(width-8,measure.measureText(text).width+2),height:node.collapsed?height:24};
+        const collapsed=node.type==='group' && node.collapsed;
+        const box={x:4,y:collapsed||isPortal(node)?0:-26,width:Math.max(width-8,measure.measureText(text).width+2),height:collapsed?height:24};
         addText(layer,text,box,'left',ink,measure);
       } else {
         const inset=form.shape==='diamond'?.25:form.shape==='circle'?.16:.06;

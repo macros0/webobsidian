@@ -3,14 +3,14 @@ import {activeStyles,appearanceOf,boardClasses,paletteColor} from '../lib/canvas
 import {CanvasPortal} from './CanvasPortal';
 import {CanvasPdfPage} from './CanvasPdfPage';
 import {CanvasExtractDialog} from './CanvasExtractDialog';
-import {changeEdges,connectEdge,duplicatePortalEdges,extractSelection,isPortal,loadPortals,parentLink,portalEdges,portalFrame,portalOwner,projectPortals,type PortalTree} from '../lib/canvasPortals';
+import {changeEdges,connectEdge,duplicatePortalEdges,extractSelection,isPortal,loadPortals,parentLink,portalEdges,portalDimensions,portalOwner,projectPortals,type PortalTree} from '../lib/canvasPortals';
 import {isPdf,layoutPages,pageSizes,pdfPage,pinned} from '../lib/canvasPdf';
 import {extractActiveCanvas} from '../lib/store';
 import {CanvasPresentation} from './CanvasPresentation';
 import {CanvasExportDialog} from './CanvasExportDialog';
 import {startSlide,stepSlide,type SlideAction,type SlideHistory} from '../lib/canvasPresentation';
 import {CanvasProperties} from './CanvasProperties';
-import {autoEdges,linkedNotes} from '../lib/canvasLinks';
+import {autoEdges,linkedNotes,updateFloatingSides} from '../lib/canvasLinks';
 import {useIndexStatus} from '../lib/indexStatus';
 import {CanvasSearch} from './CanvasSearch';
 import {neighbor,transformSelection,resizeInDirection,type CanvasCommand} from '../lib/canvasCommands';
@@ -258,7 +258,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     if (node?.dynamicHeight && !node.ratio && textarea && node.type==='text' && text!==node.text) {
       textarea.style.height='0px';
       textarea.style.flex='none';
-      height=Math.max(60,textarea.scrollHeight+8);
+      height=Math.max(60,Math.ceil((textarea.scrollHeight+4)/20)*20);
     }
     editingNodeRef.current = null; // guard re-entry before React re-renders
     updateNodes((x) => (x.id === id ? ({ ...x, text, height } as CanvasNode) : x));
@@ -452,6 +452,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       const snapshot = serializeCanvas(previous);
       beforeDrag.current = null;
       if (snapshot === serializeCanvas(next)) return;
+      if(mode==='edit')next=updateFloatingSides(previous,next);
       if (next.nodes.some(n=>isPortal(n)||n.styleAttributes || n.ratio || n.dynamicHeight || n.zIndex!==undefined || n.type==='group' && n.collapsed) ||
           next.edges.some(e=>e.styleAttributes || e.fromFloating || e.toFloating)) {
         if (!next.metadata?.version) next={...next,metadata:{...next.metadata,version:'1.0-1.0'}};
@@ -507,7 +508,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       if(e.key==='Escape' && search) {closeSearch();return;}
       if(e.key==='Escape' && isTyping(e.target)) return;
       if(e.key==='Escape' && focus) {setFocus(false);return;}
-      if(!search && !isTyping(e.target) && !mod && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
+      if(settings.directionShortcuts && !search && !isTyping(e.target) && !mod && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
         e.preventDefault();
         const action=e.altKey?'clone':e.shiftKey?'expand':'navigate';
         command((action+'-'+e.key.slice(5).toLowerCase()) as CanvasCommand);
@@ -1491,11 +1492,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const edges = displayEdges.filter(e=>{
       const from=sel.nodes.has(portalOwner(e.fromNode)??e.fromNode);
       const to=sel.nodes.has(portalOwner(e.toNode)??e.toNode);
-      const incoming=to && (e.toEnd??'arrow')==='arrow' || from && e.fromEnd==='arrow';
-      const outgoing=from && (e.toEnd??'arrow')==='arrow' || to && e.fromEnd==='arrow';
-      return direction==='both' ? from||to : direction==='incoming'?incoming:outgoing;
+      return direction==='both' ? from||to : direction==='incoming'?to:from;
     });
-    if(edges.length) setSel({nodes:new Set(),edges:new Set(edges.map(e=>e.id))});
+    setSel({nodes:new Set(),edges:new Set(edges.map(e=>e.id))});
   };
   const canStyle = sel.nodes.size ? !sel.edges.size && (settings.connections || settings.styles) : settings.connections;
   useEffect(()=>{setShowStyle(false);setShowColors(false);setShowDir(false);},[sel]);
@@ -1505,8 +1504,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const d=dataRef.current;
     const bounds=nodesBBox(d.nodes.filter(n=>selRef.current.nodes.has(n.id)));
     const center=viewCenter();
-    const box=bounds?{x:bounds.x-40,y:bounds.y-40,width:bounds.width+80,height:bounds.height+80}:
-      {x:place(center.x-200),y:place(center.y-150),width:400,height:300};
+    const box=bounds?{x:bounds.x-20,y:bounds.y-20,width:bounds.width+40,height:bounds.height+40}:
+      {x:place(center.x-150),y:place(center.y-150),width:300,height:300};
     const group:CanvasNode={id:newId(),type:'group',...box,label:uiText('plugins.bases.label-group')};
     commit({...d,nodes:[group,...d.nodes]});
     setSel({nodes:new Set([group.id]),edges:new Set()});
@@ -1706,14 +1705,13 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const board=dataRef.current;
     const selection=wrap?nodesBBox(board.nodes.filter(n=>sel.nodes.has(n.id))):null;
     if(wrap&&!selection)return notify(uiText('canvas.selectOne'));
-    const bounds=nodesBBox(board.nodes);
     const center=viewCenter();
     const ratio=16/9;
     const width=selection?Math.ceil(Math.max(selection.width+40,(selection.height+40)*ratio)):1200;
     const height=selection?Math.ceil(width/ratio):675;
-    const node:CanvasNode={id:newId(),type:'group',label:uiText('canvas.slide'),width,height,ratio,
-      x:selection?selection.x-20:Math.round(bounds?bounds.x+bounds.width+120:center.x-600),
-      y:selection?selection.y-20:Math.round(bounds?bounds.y:center.y-337)};
+    const node:CanvasNode={id:newId(),type:'group',label:uiText(startSlide(board)?'canvas.slide':'canvas.firstSlide'),width,height,ratio,
+      x:selection?selection.x-20:Math.round(center.x-600),
+      y:selection?selection.y-20:Math.round(center.y-337.5)};
     const metadata={...board.metadata,version:board.metadata?.version??'1.0-1.0',
       startNode:startSlide(board)?board.metadata?.startNode:node.id};
     commit({...board,metadata,nodes:[node,...board.nodes]});
@@ -1726,14 +1724,10 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const opening=!isPortal(node);
     let next={...node,portal:opening};
     if(opening && activePath!==node.file) {
-      try {
-        const target=readCanvas((await api.read(node.file,scope||undefined)).content);
-        const box=nodesBBox(target.nodes);
-        if(box){
-          const frame=portalFrame(box);
-          next={...next,width:frame.width,height:frame.height};
-        }
-      } catch { /* The portal displays the missing file state and can still be closed. */ }
+      const trees=await loadPortals(activePath??'',[next],async path=>(await api.read(path,scope||undefined)).content);
+      const tree=trees.get(node.id);
+      const frame=tree&&portalDimensions(tree);
+      if(frame)next={...next,width:frame.width,height:frame.height};
     }
     if(blocked.current||useStore.getState().activePath!==activePath||!dataRef.current.nodes.includes(node))return;
     updateNodes(n=>n===node?next:n);
@@ -1769,32 +1763,27 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     if(action==='unpin'){
       const params=new URLSearchParams(node.subpath?.replace(/^#/,''));
       params.delete('pinned');
-      updateNodes(n=>n===node?{...node,subpath:'#'+params.toString(),ratio:undefined}:n);
+      updateNodes(n=>n===node?{...node,subpath:'#'+params.toString()}:n);
+      return;
+    }
+    if(action==='pin'){
+      const params=new URLSearchParams(node.subpath?.replace(/^#/,''));
+      params.set('page',String(page));
+      params.set('pinned','true');
+      updateNodes(n=>n===node?{...node,subpath:'#'+params.toString()}:n);
       return;
     }
     const board=dataRef.current;
     setPdfBusy(true);
     try {
-      const sizes=await pageSizes(node.file,scope,action==='pin'?page:undefined);
+      const sizes=await pageSizes(node.file,scope);
       if(useStore.getState().activePath!==activePath||board!==dataRef.current||useStore.getState().locked)return;
-      if(action==='pin'){
-        const pageSize=sizes[0];
-        const scale=Math.min(node.width/pageSize.width,node.height/pageSize.height);
-        const width=pageSize.width*scale,height=pageSize.height*scale;
-        const params=new URLSearchParams(node.subpath?.replace(/^#/,''));
-        params.set('page',String(page));
-        params.set('pinned','true');
-        const next={...node,width,height,ratio:width/height,subpath:'#'+params.toString()};
-        commit({...board,nodes:board.nodes.map(n=>n===node?next:n)},'pdf');
-        zoomBounds(next);
-      } else {
-        const bounds=nodesBBox(board.nodes)!;
-        const zIndex=Math.min(0,...board.nodes.map(n=>n.zIndex??0))-1;
-        const pages=layoutPages(node.file,sizes,{x:node.x+node.width/2,y:bounds.y+bounds.height+60},zIndex,newId);
-        commit({...board,nodes:[...pages,...board.nodes]},'pdf');
-        setSel({nodes:new Set(pages.map(n=>n.id)),edges:new Set()});
-        zoomBounds(nodesBBox(pages));
-      }
+      const bounds=nodesBBox(board.nodes)!;
+      const zIndex=Math.min(0,...board.nodes.map(n=>n.zIndex??0))-1;
+      const pages=layoutPages(node.file,sizes,{x:node.x+node.width/2,y:bounds.y+bounds.height+60},zIndex,newId);
+      commit({...board,nodes:[...pages,...board.nodes]},'pdf');
+      setSel({nodes:new Set(pages.map(n=>n.id)),edges:new Set()});
+      zoomBounds(nodesBBox(pages));
     } catch {notify(uiText('canvas.pdfFailed'));}
     finally {setPdfBusy(false);}
   };
@@ -1891,7 +1880,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       return;
     }
     const source=selectedNodes[0];
-    if(!source || selectedNodes.length!==1 || source.type==='group') return notify(uiText('canvas.selectOne'));
+    if(!source || selectedNodes.length!==1 || action.startsWith('clone-') && source.type!=='text') return notify(uiText('canvas.selectOne'));
     const direction=action.split('-')[1] as 'up'|'down'|'left'|'right';
     if(action.startsWith('expand-')) {
       updateNodes(n=>n.id===source.id?resizeInDirection(n,direction,20):n);
@@ -2338,7 +2327,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       {extracting && activePath && <CanvasExtractDialog source={activePath} submit={extract}
         close={()=>setExtracting(false)} open={path=>{setExtracting(false);openBoard(path);}}/>}
       {exporting && <CanvasExportDialog data={data} path={activePath??''} selection={sel}
-        colors={settings.colors} customStyles={settings.customStyles} selectedOnly={exporting==='selection'} close={()=>setExporting(null)}/>}
+        colors={settings.colors} customStyles={settings.customStyles} portals={scene} scope={scope} pdfPages={pdfPosition.current} selectedOnly={exporting==='selection'} close={()=>setExporting(null)}/>}
       {!presentation && <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
         {settings.portals && parent && <button title={uiText('canvas.parentBoard')} onClick={()=>openBoard(parent.file,parent.node)}>
           <Icon name="arrow-left" size={16}/>

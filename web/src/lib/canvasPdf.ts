@@ -42,12 +42,12 @@ export function acquirePdf(file:string,scope:string) {
   }};
 }
 
-export async function pageSizes(file:string,scope:string,only?:number) {
+export async function pageSizes(file:string,scope:string) {
   const handle=acquirePdf(file,scope);
   try {
     const pdf=await handle.document;
     const sizes:Rect[]=[];
-    for(let page=only??1;page<=(only??pdf.numPages);page++) {
+    for(let page=1;page<=pdf.numPages;page++) {
       const viewport=(await pdf.getPage(page)).getViewport({scale:1.5});
       sizes.push({x:0,y:0,width:viewport.width,height:viewport.height});
     }

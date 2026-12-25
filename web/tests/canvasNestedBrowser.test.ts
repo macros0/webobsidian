@@ -97,8 +97,8 @@ test('Canvas portals, extraction and PDF page cards',async()=>{
      await press(select('.canvas-pdf-body'));
      await command('pinPage');
      await until(()=>get().nodes[3].subpath==='#page=2&pinned=true','pin');
-     check(get().nodes[3].ratio===4/3,'pinned ratio');
-     check(get().nodes[3].width===320&&get().nodes[3].height===240,'pin stays inside original card');
+     check(get().nodes[3].ratio===undefined,'pin preserves existing ratio');
+     check(get().nodes[3].width===320&&get().nodes[3].height===400,'pin stays inside original card');
      await useStore.getState().save();
      await useStore.getState().openFile('B.canvas');
      await useStore.getState().openFile('A.canvas');

@@ -21,7 +21,7 @@ export function choice(values:string[], value:unknown) {
 }
 
 export function alignment(node:{styleAttributes?:Record<string,unknown>;textAlign?:string}) {
-  const value = node.styleAttributes?.textAlign ?? node.textAlign;
+  const value = node.styleAttributes?.textAlign === undefined ? node.textAlign : node.styleAttributes.textAlign;
   return value === 'center' || value === 'right' ? value : 'left';
 }
 
@@ -69,19 +69,20 @@ export function edgeAnchors(edge:Edge,a:Box,b:Box) {
   const horizontal = Math.abs(dx)>Math.abs(dy);
   const autoFrom = horizontal ? dx>0?'right':'left' : dy>0?'bottom':'top';
   const autoTo = horizontal ? dx>0?'left':'right' : dy>0?'top':'bottom';
-  const fixedFrom = !edge.fromFloating && edge.fromSide && sides.includes(edge.fromSide) ? edge.fromSide : undefined;
-  const fixedTo = !edge.toFloating && edge.toSide && sides.includes(edge.toSide) ? edge.toSide : undefined;
-  let fromSide:Side = fixedFrom ?? autoFrom, toSide:Side = fixedTo ?? autoTo;
-  if (edge.fromFloating || edge.toFloating) {
-    let best = Infinity;
-    for (const f of fixedFrom ? [fixedFrom] : sides) {
-      for (const t of fixedTo ? [fixedTo] : sides) {
-        const start = anchor(a,f), end = anchor(b,t);
-        const length = Math.hypot(start.x-end.x,start.y-end.y);
-        if (length < best) { best=length; fromSide=f; toSide=t; }
-      }
+  let fromSide:Side = edge.fromSide && sides.includes(edge.fromSide)?edge.fromSide:autoFrom;
+  let toSide:Side = edge.toSide && sides.includes(edge.toSide)?edge.toSide:autoTo;
+  // Advanced Canvas chooses each floating side against the opposite endpoint, in order.
+  const closest=(node:Box,opposite:Point)=>{
+    let best=sides[0],distance=Infinity;
+    for(const side of sides) {
+      const point=anchor(node,side);
+      const length=Math.hypot(point.x-opposite.x,point.y-opposite.y);
+      if(length<distance){distance=length;best=side;}
     }
-  }
+    return best;
+  };
+  if(edge.fromFloating)fromSide=closest(a,anchor(b,toSide));
+  if(edge.toFloating)toSide=closest(b,anchor(a,fromSide));
   return {fromSide,toSide,from:anchor(a,fromSide),to:anchor(b,toSide)};
 }
 
