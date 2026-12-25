@@ -100,5 +100,8 @@ test('standard Markdown embeds have native widgets, paths and source actions in 
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
   const {stdout}=await promisify(execFile)(process.execPath,[join(dir,'runner.cjs')],{env,windowsHide:true,timeout:90000});
   assert.match(stdout,/MARKDOWN_EMBEDS_BROWSER_PASS/);
- }finally{assert.ok(dir.startsWith(join(tmpdir(),'webo-md-embeds-')));await rm(dir,{recursive:true,force:true})}
+ }finally{
+  assert.ok(dir.startsWith(join(tmpdir(),'webo-md-embeds-')));
+  await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+ }
 });
