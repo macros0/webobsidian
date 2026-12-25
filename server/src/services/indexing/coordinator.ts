@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import type { IndexStatus, InventoryRecord, VaultIdentity, FileStamp } from './types.js';
 import type { IndexProjection } from './projection.js';
-import { scanInventory, readStableNote, sameStamp, isMarkdown, isVisiblePath, readFileStamp } from './inventory.js';
+import { scanInventory, readStableNote, sameStamp, isIndexable, isVisiblePath, readFileStamp } from './inventory.js';
 import { indexingConfig } from './config.js';
 import { watchVault } from './watcher.js';
 import { needsMaintenance } from './maintenance.js';
@@ -94,7 +94,7 @@ export class IndexCoordinator {
     this.switchChain=work.catch(()=>{});
     try{await work;}finally{this.switchCount--;this.switching=this.switchCount>0;}
   }
-  private async identity():Promise<VaultIdentity>{return {root:await fs.realpath(this.root).catch(()=>this.root),policy:JSON.stringify({v:1,allowedRoots:this.options.allowedRoots??[]})};}
+  private async identity():Promise<VaultIdentity>{return {root:await fs.realpath(this.root).catch(()=>this.root),policy:JSON.stringify({v:2,allowedRoots:this.options.allowedRoots??[]})};}
   notify(event:{root:string;paths:string[];source:'watcher'|'web'|'agent'}){
     if(!this.started||this.switching||this.transitionGuards>0||path.resolve(event.root)!==this.root)return;
     for(const rel of event.paths)if(isVisiblePath(rel)){invalidateStat(rel);if(this.pending.size>=10000){this.requestJob('reconcile');break;}this.pending.add(rel);}
@@ -127,7 +127,7 @@ export class IndexCoordinator {
     const previous=records.get(rel);
     if(!force&&previous&&sameStamp(previous.stamp,stamp))return true;
     invalidateStat(rel);
-    if(!isMarkdown(rel)){target.applyFile(rel);records.set(rel,{stamp});return true;}
+    if(!isIndexable(rel)){target.applyFile(rel);records.set(rel,{stamp});return true;}
     const result=await readStableNote(this.root,rel,previous?.sha256,this.options.allowedRoots);
     if(epoch!==this.epoch)return false;
     if(result.kind!=='ok'){this.error();this.retry(rel,epoch);return false;}

@@ -40,7 +40,8 @@ function minimap(raw:string):SVGSVGElement{
   return svg;
 }
 
-export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>Promise<string>,onOpen:()=>void,displayName?:string):HTMLElement{
+export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>Promise<string>,onOpen:()=>void,displayName?:string,
+  loadCard?:(signal:AbortSignal)=>Promise<HTMLElement>,missingMessage?:string):HTMLElement{
   const root=document.createElement('div');root.className='internal-embed canvas-embed';root.dataset.ready='false';
   const title=document.createElement('button');title.type='button';title.className='embed-title';title.disabled=true;
   title.setAttribute('aria-label','Open canvas');title.title='Open canvas';
@@ -50,13 +51,18 @@ export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>
   title.onclick=e=>{e.preventDefault();e.stopPropagation();onOpen()};
   let destroyed=false;const abort=new AbortController();cleanups.set(root,()=>{destroyed=true;abort.abort()});
   void(async()=>{
+    if(loadCard){
+      const card=await loadCard(abort.signal);
+      if(destroyed)return;
+      root.append(card);title.disabled=false;root.dataset.ready='true';return;
+    }
     const raw=await loadRaw(abort.signal);if(destroyed)return;
     const svg=minimap(raw);
     svg.tabIndex=0;svg.setAttribute('aria-label','Open canvas preview');
     svg.onclick=e=>{e.preventDefault();e.stopPropagation();onOpen()};
     svg.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpen()}};
     root.append(svg);title.disabled=false;root.dataset.ready='true';
-  })().catch(()=>{if(!destroyed){const message=document.createElement('div');message.className='cm-embed-missing';message.textContent='Could not display canvas.';root.append(message);root.dataset.ready='error'}});
+  })().catch(()=>{if(!destroyed){const message=document.createElement('div');message.className='cm-embed-missing';message.textContent=missingMessage??'Could not display canvas.';root.append(message);root.dataset.ready='error'}});
   return root;
 }
 

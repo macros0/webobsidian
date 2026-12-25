@@ -305,7 +305,7 @@ export function preprocess(src: string, rawUrl: (p: string) => string): string {
     }else if(!target.external&&PDF_EXT_RE.test(file)){
       html=`<a class="pdf-embed" data-href="${escape(raw)}"${kind} href="${escape(srcUrl)}">${escape(alt||file.split('/').pop()||file)}</a>`;
     }else if(!target.external&&/\.canvas$/i.test(file)){
-      html=`<a class="canvas-embed" data-href="${escape(raw)}"${kind} href="${escape(srcUrl)}">${escape(file.split('/').pop()||file)}</a>`;
+      html=`<a class="canvas-embed" data-href="${escape(raw+target.fragment)}"${kind} href="${escape(srcUrl)}">${escape(file.split('/').pop()||file)}</a>`;
     }else if(!target.external&&!IMG_RE.test(file)){
       const generic=isGenericFileEmbed(raw),classes=generic?' file-embed mod-generic':'';
       html=`<a class="internal-link embed${classes}" data-wikilink="${escape(raw+target.fragment)}"${kind} href="#">${escape(alt||file.split('/').pop()||file)}</a>`;

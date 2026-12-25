@@ -688,7 +688,7 @@ export async function emptyTrash(): Promise<void> {
 }
 
 /** List all markdown files (vault-relative) for indexing. */
-export async function listMarkdownFiles(): Promise<string[]> {
+export async function listMarkdownFiles(includeCanvas=false): Promise<string[]> {
   const root = await getVaultRoot();
   const out: string[] = [];
   async function walk(dir: string, visited: Set<string>) {
@@ -708,12 +708,12 @@ export async function listMarkdownFiles(): Promise<string[]> {
       if (IGNORED.has(e.name) || e.name.startsWith('.')) continue;
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) await walk(abs, visited);
-      else if (e.isFile() && /\.(md|markdown)$/i.test(e.name)) out.push(toRel(root, abs));
+      else if (e.isFile() && (/\.(md|markdown)$/i.test(e.name) || includeCanvas && /\.canvas$/i.test(e.name))) out.push(toRel(root, abs));
       else if (e.isSymbolicLink()) {
         const st = await fs.stat(abs).catch(() => null);
         if (!st) continue;
         if (st.isDirectory()) await walk(abs, visited);
-        else if (st.isFile() && /\.(md|markdown)$/i.test(e.name)) out.push(toRel(root, abs));
+        else if (st.isFile() && (/\.(md|markdown)$/i.test(e.name) || includeCanvas && /\.canvas$/i.test(e.name))) out.push(toRel(root, abs));
       }
     }
   }

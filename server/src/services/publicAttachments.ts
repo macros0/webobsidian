@@ -8,9 +8,11 @@ export function localEmbedTargets(source:string):string[]{
  const images=markdownImages(protectedSource.text);
  for(const match of protectedSource.text.matchAll(/!\[\[([^\]]+?)\]\]/g)){
   if(images.some(image=>match.index!>=image.from&&match.index!<image.to))continue;
-  const target=protectedSource.restore(match[1]).split('|')[0].split('#')[0].trim();if(target)targets.add(target);
+  const raw=protectedSource.restore(match[1]).split('|')[0].trim();
+  if(/\.canvas#.+/i.test(raw))continue;
+  const target=raw.split('#')[0].trim();if(target)targets.add(target);
  }
- for(const image of images){const target=markdownEmbedTarget(protectedSource.restore(image.url));if(!target.external&&target.path)targets.add(target.path)}
+ for(const image of images){const target=markdownEmbedTarget(protectedSource.restore(image.url));if(!target.external&&target.path&&!(target.fragment&&/\.canvas$/i.test(target.path)))targets.add(target.path)}
  return [...targets];
 }
 
@@ -40,4 +42,20 @@ export async function resolvePublicAttachment(target:string,source:string):Promi
  if(candidate&&!candidate.startsWith('..')&&!path.posix.isAbsolute(candidate)&&await vault.exists(candidate).catch(()=>false))return candidate;
  if(await vault.exists(target).catch(()=>false))return target;
  return resolveFile(target)??null;
+}
+
+export function canvasCardTargets(source:string) {
+ const protectedSource=protectMarkdown(stripObsidianComments(source));
+ const targets:{path:string;id:string}[]=[];
+ for(const match of protectedSource.text.matchAll(/!\[\[([^\]]+?)\]\]/g)){
+  const [file,id]=protectedSource.restore(match[1]).split('|')[0].trim().split('#');
+  if(id && /\.canvas$/i.test(file))targets.push({path:file,id});
+ }
+ for(const image of markdownImages(protectedSource.text)){
+  const target=markdownEmbedTarget(protectedSource.restore(image.url));
+  if(!target.external && target.fragment && /\.canvas$/i.test(target.path)){
+   try{targets.push({path:target.path,id:decodeURIComponent(target.fragment.slice(1))});}catch{}
+  }
+ }
+ return targets;
 }

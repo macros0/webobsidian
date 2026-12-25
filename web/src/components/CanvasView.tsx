@@ -1,3 +1,6 @@
+import {CanvasProperties} from './CanvasProperties';
+import {autoEdges,linkedNotes} from '../lib/canvasLinks';
+import {useIndexStatus} from '../lib/indexStatus';
 import {CanvasSearch} from './CanvasSearch';
 import {neighbor,transformSelection,resizeInDirection,type CanvasCommand} from '../lib/canvasCommands';
 import {projectGroups,withMembers} from '../../../server/src/services/canvasGroups';
@@ -139,11 +142,14 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const {settings} = useCanvasSettings();
   const [showStyle, setShowStyle] = useState(false);
   const [reading,setReading]=useState(false);
+  const [properties,setProperties]=useState(false);
+  const navigation=useStore(s=>s.noteNavigation);
+  const revision=useIndexStatus().status?.revision;
   const [lockPan,setLockPan]=useState(false);
   const [lockZoom,setLockZoom]=useState(false);
   const [focus,setFocus]=useState(false);
-  const [search,setSearch]=useState<{view:typeof view;sel:Sel}|null>(null);
   const [reveal,setReveal]=useState<string|string[]>();
+  const [search,setSearch]=useState<{view:typeof view;sel:Sel;reveal:typeof reveal}|null>(null);
   const [rename,setRename]=useState<string>();
   const readonly=reading || !!search;
   const blocked=useRef(false);
@@ -239,6 +245,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       drag.current = null;
       beforeDrag.current = null;
       setSearch(null);
+      setProperties(false);
       setReveal(undefined);
       setRename(undefined);
       undoStack.current = [];
@@ -267,7 +274,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   // fitted so the real data (one tick later) never re-fits. We only mark `fittedFor`
   // after a real fit, so the effect re-runs (via the `data` dep) until nodes exist.
   useEffect(() => {
-    if (!activePath || fittedFor.current === activePath) return;
+    if (!activePath || fittedFor.current === activePath || navigation?.fragment) return;
     if (data.nodes.length === 0) return;
     const id = requestAnimationFrame(() => {
       if (!vpRef.current || !dataRef.current.nodes.length) return;
@@ -425,7 +432,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       t instanceof HTMLElement && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable);
     const down = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (e.defaultPrevented || useStore.getState().paletteOpen || useStore.getState().settingsOpen) return;
+      if (properties || e.defaultPrevented || useStore.getState().paletteOpen || useStore.getState().settingsOpen) return;
       if(e.target instanceof HTMLElement && e.target!==document.body && !vpRef.current?.contains(e.target)) return;
       if (mod && !e.shiftKey && e.key.toLowerCase()==='f') {
         e.preventDefault();
@@ -480,7 +487,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       window.removeEventListener('keyup', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingNode,sel,search,focus,readonly,visible,settings]);
+  }, [editingNode,sel,search,focus,readonly,visible,settings,properties]);
 
   const toCanvas = (clientX: number, clientY: number) => {
     const r = vpRef.current!.getBoundingClientRect();
@@ -623,6 +630,11 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       ...Object.keys(PRESET_COLORS).map((k) => ({ label: colorNames[k] ?? uiText("webobsidian.color-value0-e68c76", {value0: k}), onClick: () => setColor(k) })),
     ];
     const items: ContextMenuItem[] = [
+      {label:uiText('canvas.copyCard'),icon:'link',onClick:()=>copyCard(node.id)},
+      ...(node.type==='file' ? [
+        {label:uiText('canvas.pullIncoming'),onClick:()=>void pullNotes('pullIncoming')},
+        {label:uiText('canvas.pullOutgoing'),onClick:()=>void pullNotes('pullOutgoing')},
+      ]:[]),
       ...(settings.groupTools ? [
         {label:uiText('canvas.group'),onClick:createGroup},
         ...(node.type==='group'?[{label:uiText('canvas.renameGroup'),onClick:()=>setRename(node.id)},
@@ -1408,6 +1420,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   const toggleGroup = (id:string) => {
     if(!settings.groupTools || blocked.current) return;
+    setReveal(undefined);
     updateNodes(n=>n.id===id && n.type==='group'?{...n,collapsed:n.collapsed?undefined:true}:n);
     setSel({nodes:new Set([id]),edges:new Set()});
   };
@@ -1417,6 +1430,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     if(editingNodeRef.current) commitTextEdit();
     setEditingEdge(null);
     setRename(undefined);
+    setProperties(false);
     setNotePicker(false);
     setEdgeDrop(null);
     setLinkPicker(null);
@@ -1427,12 +1441,12 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const openSearch = () => {
     if(search) {vpRef.current?.querySelector<HTMLInputElement>('.canvas-search input')?.focus();return;}
     changeMode();
-    setSearch({view:viewRef.current,sel:selRef.current});
+    setSearch({view:viewRef.current,sel:selRef.current,reveal});
   };
 
   const closeSearch = () => {
     if(!search) return;
-    setReveal(undefined);
+    setReveal(search.reveal);
     setSel(search.sel);
     setView(search.view);
     setSearch(null);
@@ -1441,7 +1455,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const showMatch = (match?:{id:string;edge:boolean;target:string}) => {
     if(!search) return;
     setReveal(match?.target);
-    if(!match) {setView(search.view);setSel(search.sel);return;}
+    if(!match) {setReveal(search.reveal);setView(search.view);setSel(search.sel);return;}
     const target=data.nodes.find(n=>n.id===match.target);
     if(!target) return;
     setSel({nodes:new Set(match.edge?[]:[match.id]),edges:new Set(match.edge?[match.id]:[])});
@@ -1459,7 +1473,68 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     zoomBounds(target);
   };
 
+  useEffect(()=>{
+    if(navigation?.path!==activePath || !navigation?.fragment) return;
+    if(search) setSearch(null);
+    const target=dataRef.current.nodes.find(n=>n.id===navigation.fragment);
+    if(!target) {notify(uiText('canvas.missingCard'));zoomFit();return;}
+    fittedFor.current=activePath;
+    setReveal(target.id);
+    setSel({nodes:new Set([target.id]),edges:new Set()});
+    zoomBounds(target);
+  },[navigation,activePath]);
+
+  const copyCard = (id:string) => {
+    if(!activePath) return;
+    const link=`[[${activePath}#${id}]]`;
+    void navigator.clipboard?.writeText(link).then(()=>notify(uiText('canvas.copied'))).catch(()=>notify(link));
+    if(!navigator.clipboard) notify(link);
+  };
+
+  const pullNotes=async(direction:'pullIncoming'|'pullOutgoing')=>{
+    if(!activePath || blocked.current) return;
+    const current=dataRef.current;
+    const selection=selRef.current.nodes;
+    const sources=selection.size?current.nodes.flatMap(n=>n.type==='file' && selection.has(n.id)?[n.file]:[]):[activePath];
+    if(!sources.length) return notify(uiText('canvas.selectFile'));
+    try {
+      const {links}=await api.canvasLinks(sources);
+      if(current!==dataRef.current || blocked.current || useStore.getState().activePath!==activePath) return;
+      const existing=new Set(current.nodes.flatMap(n=>n.type==='file'?[n.file]:[]));
+      const paths=linkedNotes(links,direction,activePath).filter(path=>!existing.has(path));
+      if(!paths.length) return notify(uiText('canvas.noLinks'));
+      const box=nodesBBox(current.nodes);
+      const left=box?box.x+box.width+60:viewCenter().x;
+      const top=box?.y??viewCenter().y;
+      const added=paths.map((path,i)=>newFile(path,left+settings.fileWidth/2+(i%3)*(settings.fileWidth+40),
+        top+settings.fileHeight/2+Math.floor(i/3)*(settings.fileHeight+40)));
+      commit({...current,nodes:[...current.nodes,...added]});
+      setSel({nodes:new Set(added.map(n=>n.id)),edges:new Set()});
+      zoomBounds(nodesBBox(added));
+    } catch {notify(uiText('canvas.linksFailed'));}
+  };
+
+  const syncEdges=async(manual:boolean)=>{
+    if(blocked.current || !activePath) return;
+    const current=dataRef.current;
+    const paths=[...new Set(current.nodes.flatMap(n=>n.type==='file'?[n.file]:[]))];
+    if(!paths.length) {if(manual)notify(uiText('canvas.selectFile'));return;}
+    try {
+      const {links}=await api.canvasLinks(paths);
+      if(current!==dataRef.current || blocked.current || useStore.getState().activePath!==activePath || drag.current) return;
+      const edges=autoEdges(current,links);
+      if(edges.length!==current.edges.length || edges.some((e,i)=>e!==current.edges[i])) commit({...current,edges});
+      else if(manual) notify(uiText('canvas.linksCurrent'));
+    } catch {if(manual)notify(uiText('canvas.linksFailed'));}
+  };
+  const fileSignature=JSON.stringify(data.nodes.flatMap(n=>n.type==='file'?[[n.id,n.file]]:[]));
+  useEffect(()=>{
+    if(settings.autoLinks && !readonly) void syncEdges(false);
+  },[settings.autoLinks,readonly,fileSignature,revision]);
+
   const command = (action:CanvasCommand) => {
+    if(action==='properties') {if(search)closeSearch();changeMode();setProperties(!properties);return;}
+    if(action==='copyCard') return selectedNodes.length===1?copyCard(selectedNodes[0].id):notify(uiText('canvas.selectOne'));
     if(action==='find') return openSearch();
     if(action==='readonly') {changeMode();setReading(!reading);return;}
     if(action==='focus') {
@@ -1480,6 +1555,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       return;
     }
     if(readonly) return notify(uiText('canvas.readBlocked'));
+    if(action==='syncEdges') return void syncEdges(true);
+    if(action==='pullIncoming'||action==='pullOutgoing') return void pullNotes(action);
     if(action==='group') return createGroup();
     if(action==='collapse') {
       const group=selectedNodes.find(n=>n.type==='group');
@@ -1916,8 +1993,11 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         </div>
       )}
 
+      {properties && <CanvasProperties readonly={readonly} properties={(data.metadata?.frontmatter??{}) as Record<string,unknown>}
+        close={()=>setProperties(false)} save={frontmatter=>commit({...data,metadata:{...data.metadata,version:data.metadata?.version??'1.0-1.0',frontmatter}})}/>}
       {search && <CanvasSearch data={data} show={showMatch} close={closeSearch}/>}
       <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
+        <button title={uiText('canvas.properties')} aria-pressed={properties} onClick={()=>command('properties')}><Icon name="list" size={16}/></button>
         <button title={uiText('canvas.find')} onClick={openSearch}><Icon name="search" size={16}/></button>
         {settings.focusTools && <button title={uiText('canvas.focus')} aria-pressed={focused} onClick={()=>command('focus')}>
           <Icon name="zoom-to-selection" size={16}/>

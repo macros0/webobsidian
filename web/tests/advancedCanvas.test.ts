@@ -83,6 +83,19 @@ test('A* avoids an intervening card and preserves the style on fallback',()=>{
 
 import {projectGroups,withMembers} from '../../server/src/services/canvasGroups';
 import {transformSelection} from '../src/lib/canvasCommands';
+import {autoEdges,linkedNotes} from '../src/lib/canvasLinks';
+test('regenerates only automatic edges and deduplicates linked notes',()=>{
+  const nodes=[{...node,type:'file',file:'A.md'},{...node,id:'b',type:'file',file:'B.md',x:200}];
+  const data=readCanvas(JSON.stringify({nodes,edges:[]}));
+  const links=[{path:'A.md',autoTargets:['B.md'],outgoing:[{path:'B.md',target:'B'},{path:'B.md',target:'B'}],incoming:[]}];
+  const edges=autoEdges(data,links);
+  assert.equal(edges[0].id,'afeab');
+  assert.deepEqual(autoEdges({...data,edges},links),edges);
+  assert.deepEqual(autoEdges({...data,edges},[{...links[0],autoTargets:[]}]),[]);
+  const manual={...edges[0],id:'manual'};
+  assert.deepEqual(autoEdges({...data,edges:[manual]},links),[manual]);
+  assert.deepEqual(linkedNotes(links,'pullOutgoing','Board.canvas'),['B.md']);
+});
 test('collapsed nested groups project external edges without rewriting stored endpoints',()=>{
   const group={id:'g',type:'group',x:-50,y:-50,width:300,height:300,collapsed:true};
   const inner={...group,id:'inner',x:-10,y:-10,width:160,height:150};

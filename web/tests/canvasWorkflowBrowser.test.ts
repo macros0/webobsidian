@@ -19,7 +19,7 @@ const wait=()=>new Promise(r=>setTimeout(r,100));const check=(v,m)=>{if(!v)throw
 const nodes=[{id:'outer',type:'group',label:'Outer',x:0,y:0,width:700,height:700},{id:'inner',type:'group',label:'Inner',x:100,y:120,width:450,height:480},{id:'text',type:'text',text:'Editable card',x:140,y:200,width:300,height:100},{id:'file',type:'file',file:'linked.md',x:140,y:370,width:300,height:120}];
 const metadata={version:'1.0-1.0',startNode:'text',frontmatter:{tags:['тест']}};
  const original=JSON.stringify({metadata,custom:{key:42},nodes,edges:[{id:'e',fromNode:'text',toNode:'file',fromSide:'bottom',toSide:'top',label:'Editable link',styleAttributes:{custom:1}}]});let opened=[];let saves=0;
-api.draftScope=async()=>({scopeId:'fixture'});api.read=async()=>({content:'# Linked note',version:'v1'});useStore.setState({activePath:'fixture.canvas',content:original,dirty:false,save:async()=>{saves++;},openFile:async path=>{opened.push(path);}});
+api.draftScope=async()=>({scopeId:'fixture'});api.read=async()=>({content:'# Linked note',version:'v1'});useStore.setState({activePath:'fixture.canvas',content:original,dirty:false,save:async()=>{saves++;}});
 window.run=async()=>{
  check(innerWidth===1440&&innerHeight===1000,'explicit canvas test viewport');
  const host=document.createElement('div');host.style.cssText='height:900px;width:1200px';document.body.classList.add('theme-dark');document.body.append(host);const root=createRoot(host);root.render(<CanvasView/>);await wait();await wait();await wait();
@@ -82,6 +82,25 @@ window.run=async()=>{
  check(get().nodes[0].label==='Новая группа','rename group');
  await press(text);await command('group');check(get().nodes[0].width===380,'group from selection');
  await command('collapse');check(get().nodes[0].collapsed && host.querySelectorAll('.canvas-text').length===1,'new group collapses');
+ await click('Canvas properties');
+ host.querySelectorAll('.canvas-property-actions')[1].querySelector('button').click();await wait();
+ const fields=host.querySelectorAll('.canvas-property');
+ await input(fields[1].querySelector('input'),'owner');
+ await input(fields[1].querySelector('input:last-child'),'Алексей');
+ select('.canvas-properties button[type=submit]').click();await wait();
+ check(get().metadata.frontmatter.owner==='Алексей' && get().metadata.frontmatter.tags[0]==='тест','property saved with tags');
+ const saved=useStore.getState().content;
+ api.resolve=async()=>({path:'fixture.canvas'});
+ api.read=async()=>({content:saved,version:'v2'});
+ useStore.setState({dirty:false});
+ await useStore.getState().openWikilink('fixture.canvas#text');await wait();
+ check(select('.canvas-text.selected')?.textContent.includes('Editable card'),'link focuses card inside collapsed group '+JSON.stringify(useStore.getState().noteNavigation)+' '+select('.canvas-text.selected')?.textContent);
+ check(useStore.getState().content===saved,'link does not change board');
+ api.canvasLinks=async paths=>({links:paths.map(path=>({path,incoming:[],outgoing:[{target:'Other',path:'Other.md'}],autoTargets:path==='linked.md'?['Other.md']:[]}))});
+ await press(select('.canvas-file'));await command('pullOutgoing');
+ check(get().nodes.at(-1).file==='Other.md','linked note added');
+ await command('syncEdges');await command('syncEdges');
+ check(get().edges.length===2&&get().edges[0].id==='e'&&get().edges[1].id.startsWith('afe'),'auto links preserve manual connection');
  root.unmount();host.remove();return true;
 };
 `},bundle:true,format:'iife',platform:'browser',loader:{'.woff2':'file','.woff':'file','.ttf':'file'},define:{'import.meta.env.DEV':'false'},outfile:join(dir,'fixture.js'),logLevel:'silent'});

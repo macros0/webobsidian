@@ -892,7 +892,7 @@ export const useStore = create<AppState>()(
           }
           if(pdfFragment!==undefined&&/\.pdf$/i.test(path))tabs=tabs.map(t=>t.path===path?{...t,pdfFragment}:t);
           const recent = isFolder ? s.recent : [path, ...s.recent.filter((p) => p !== path)].slice(0, 20);
-          const noteNavigation=/\.(md|markdown)$/i.test(path)&&noteFragment!==undefined?{path,fragment:noteFragment,request}:null;
+          const noteNavigation=/\.(md|markdown|canvas)$/i.test(path)&&noteFragment!==undefined?{path,fragment:noteFragment,request}:null;
           return { tabs, activePath: path, content, codeFileResult, codeEditorOverride,noteNavigation, locked, lockReason, unlockMode, dirty: false, recent, ...pushHistory(s, path) };
         });
         refreshSaveStatus();
@@ -910,9 +910,9 @@ export const useStore = create<AppState>()(
           if(path){
             let fragment=target.includes('#')?target.slice(target.indexOf('#')+1):'';
             if(kind==='markdown')try{fragment=decodeURIComponent(fragment)}catch{}
-            await get().openFile(path,/\.pdf$/i.test(path)&&target.includes('#')?{pdfFragment:target.slice(target.indexOf('#')+1)}:/\.(md|markdown)$/i.test(path)?{noteFragment:fragment}:undefined);
+            await get().openFile(path,/\.pdf$/i.test(path)&&target.includes('#')?{pdfFragment:target.slice(target.indexOf('#')+1)}:/\.(md|markdown|canvas)$/i.test(path)?{noteFragment:fragment}:undefined);
           }
-          else if (isAttachmentTarget(target)||resolveCodeLanguage(target,get().codeFileViewer)!==null) {
+          else if (/\.canvas#/i.test(target) || isAttachmentTarget(target)||resolveCodeLanguage(target,get().codeFileViewer)!==null) {
             // FR-21: a picture/media/PDF target the vault does not hold is a broken
             // link, not a new note — creating `report.pdf` for a typo pollutes the vault.
             get().notify(uiText("webobsidian.file-not-found-value0-603728", {value0: target}));

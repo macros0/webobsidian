@@ -4337,3 +4337,95 @@ translation=Расширить карточку вправо
 [canvas.expand-left]
 original=Extend card left
 translation=Расширить карточку влево
+
+[canvas.properties]
+original=Canvas properties
+translation=Свойства доски
+
+[canvas.tags]
+original=Tags
+translation=Теги
+
+[canvas.aliases]
+original=Aliases
+translation=Псевдонимы
+
+[canvas.key]
+original=Property name
+translation=Имя свойства
+
+[canvas.type]
+original=Property type
+translation=Тип свойства
+
+[canvas.value]
+original=Value
+translation=Значение
+
+[canvas.text]
+original=Text
+translation=Текст
+
+[canvas.number]
+original=Number
+translation=Число
+
+[canvas.boolean]
+original=Checkbox
+translation=Флажок
+
+[canvas.list]
+original=List
+translation=Список
+
+[canvas.addProperty]
+original=Add property
+translation=Добавить свойство
+
+[canvas.invalidProperty]
+original=Check property names and values.
+translation=Проверьте имена и значения свойств.
+
+[canvas.copyCard]
+original=Copy link to card
+translation=Скопировать ссылку на карточку
+
+[canvas.copied]
+original=Card link copied
+translation=Ссылка на карточку скопирована
+
+[canvas.missingCard]
+original=Card not found
+translation=Карточка не найдена
+
+[canvas.pullIncoming]
+original=Add backlinks to canvas
+translation=Добавить заметки с обратными ссылками
+
+[canvas.pullOutgoing]
+original=Add linked notes to canvas
+translation=Добавить связанные заметки
+
+[canvas.syncEdges]
+original=Update automatic connections
+translation=Обновить автоматические связи
+
+[canvas.autoLinks]
+original=Automatic connections from canvas-edges
+translation=Автосвязи по свойству canvas-edges
+
+[canvas.selectFile]
+original=Select file cards first.
+translation=Выделите карточки файлов.
+
+[canvas.noLinks]
+original=No new linked notes.
+translation=Новых связанных заметок нет.
+
+[canvas.linksFailed]
+original=Could not load links.
+translation=Не удалось загрузить связи.
+
+[canvas.linksCurrent]
+original=Connections are up to date.
+translation=Связи уже актуальны.

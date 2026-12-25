@@ -37,6 +37,22 @@ it('adds a separate read-only module while retaining SSR PDF and Canvas fallback
  expect(html).toContain('class="pdf-embed"');expect(html).toContain('class="canvas-embed"');
  expect(html).not.toContain('/api/files');
 });
+it('returns only the requested card from a separately accessible board',async()=>{
+ const previous=fixture.files.get('Folder/Host.md')!;
+ fixture.files.set('Folder/Host.md','![[Board.canvas#a]]');
+ const url=base+'/share/token/canvas-card?path=Board.canvas&node=a';
+ try{
+  expect((await fetch(url)).status).toBe(404);
+  expect((await fetch(base+'/share/token/canvas?path=Board.canvas')).status).toBe(404);
+  fixture.children=[{id:'board',path:'Folder/Board.canvas',enabled:true,createdAt:'fixture'}];
+  const response=await fetch(url);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({type:'text',content:'Public card'});
+  expect((await fetch(url.replace('node=a','node=b'))).status).toBe(404);
+  fixture.children[0].passwordHash='locked';
+  expect((await fetch(url)).status).toBe(404);
+ }finally{fixture.files.set('Folder/Host.md',previous);fixture.children=[];}
+});
 it('opens only a Canvas already authorized as an attachment of this share',async()=>{
  fixture.reads.length=0;
  const r=await fetch(base+'/share/token/canvas?path=Board.canvas'),html=await r.text();

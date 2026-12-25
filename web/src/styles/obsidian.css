@@ -2976,3 +2976,26 @@ body.workplace-fullscreen-focus .workspace { position:fixed; inset:0; z-index:50
   .canvas-search input { width:100%; }
   .canvas-view:has(.canvas-search) .canvas-modes { top:100px; }
 }
+
+.canvas-card-embed { padding:12px; border:1px solid var(--background-modifier-border); border-radius:var(--radius-m); white-space:pre-wrap; overflow-wrap:anywhere; }
+.canvas-card-embed img { max-width:100%; }
+.canvas-properties {
+  position:absolute;
+  right:12px;
+  top:60px;
+  z-index:25;
+  width:min(360px,calc(100% - 24px));
+  max-height:calc(100% - 120px);
+  overflow:auto;
+  padding:12px;
+  background:var(--background-primary);
+  border:1px solid var(--background-modifier-border);
+  border-radius:var(--radius-m);
+  box-shadow:0 6px 20px #0002;
+}
+.canvas-properties header,.canvas-property-actions { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.canvas-properties fieldset { border:0; margin:0; padding:0; min-width:0; }
+.canvas-property { display:grid; grid-template-columns:1fr 110px 30px; gap:6px; margin:12px 0; }
+.canvas-property input { min-width:0; }
+.canvas-property input:last-child { grid-column:1/-1; }
+.canvas-properties button { min-height:30px; }
