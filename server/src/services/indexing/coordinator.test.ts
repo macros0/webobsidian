@@ -17,6 +17,41 @@ async function fixture() {
   return {root,index};
 }
 describe('index coordinator', () => {
+  it('indexes Canvas properties, cards and references across updates and removal',async()=>{
+    const {root,index}=await fixture();
+    const {graphData,backlinkDetails,resolveLink,canvasEdgesFor}=await import('../links.js');
+    const board={metadata:{frontmatter:{tags:['доска'],aliases:['План'],type:'task',owner:'Маркер'}},
+      nodes:[{id:'one',type:'text',text:'Исходный [[Target]]'},{id:'two',type:'file',file:'Target.md'}],
+      edges:[{fromNode:'one',toNode:'two'}]};
+    const file=path.join(root,'Board.canvas');
+    await fs.writeFile(file,JSON.stringify(board));
+    await fs.writeFile(path.join(root,'Target.md'),'---\ncanvas-edges: ["[[Other]]"]\n---\n[[Board.canvas#one]]');
+    await fs.writeFile(path.join(root,'Other.md'),'other');
+    await index.start(root);await index.settled();
+    expect((await qmd.search('Исходный'))[0].path).toBe('Board.canvas');
+    expect((await qmd.search('Маркер'))[0].path).toBe('Board.canvas');
+    expect((await qmd.search('tag:доска'))[0].path).toBe('Board.canvas');
+    expect(await qmd.allTasks()).toEqual([]);
+    expect(resolveLink('План')).toBe('Board.canvas');
+    expect(canvasEdgesFor('Target.md')).toEqual(['Other.md']);
+    expect(backlinkDetails('Target.md')).toEqual([{path:'Board.canvas',nodeId:'one'},{path:'Board.canvas',nodeId:'two'}]);
+    expect(graphData().edges).toEqual(expect.arrayContaining([{source:'Target.md',target:'Board.canvas'},{source:'Board.canvas',target:'Target.md'}]));
+    await fs.writeFile(file,JSON.stringify({...board,nodes:[{id:'one',type:'text',text:'Обновление'}]}));
+    index.notify({root,paths:['Board.canvas'],source:'watcher'});await index.settled();
+    expect(backlinkDetails('Target.md')).toEqual([]);
+    expect(await qmd.search('Исходный')).toEqual([]);
+    await fs.rename(file,path.join(root,'New.canvas'));
+    index.notify({root,paths:['Board.canvas','New.canvas'],source:'watcher'});await index.settled();
+    vi.spyOn(Date,'now').mockReturnValue(Date.now()+31000);
+    await index.waitForJob(index.requestJob('reconcile').jobId);
+    expect((await qmd.search('Обновление')).map(hit=>hit.path)).toEqual(['New.canvas']);
+    await fs.unlink(path.join(root,'New.canvas'));
+    index.notify({root,paths:['New.canvas'],source:'watcher'});await index.settled();
+    vi.spyOn(Date,'now').mockReturnValue(Date.now()+31000);
+    await index.waitForJob(index.requestJob('reconcile').jobId);
+    expect(await qmd.search('Обновление')).toEqual([]);
+    expect(resolveLink('План')).toBeUndefined();
+  });
   it('serves readiness errors until initial reconciliation, then indexes external changes', async () => {
     const {root,index} = await fixture();
     await fs.writeFile(path.join(root,'ЕЦП.md'),'# ЕЦП\nquartzunique');

@@ -24,6 +24,23 @@ if(root){
   for(const link of links){
     if(!link.isConnected||!link.classList.contains('canvas-embed'))continue;
     const url=scopedFile(link),target=link.dataset.href;if(!url||!target)continue;
+    const hash=target.indexOf('#');
+    if(hash>=0){
+      const id=target.slice(hash+1);
+      const card=document.createElement('div');
+      card.className='canvas-card-embed';
+      card.textContent='Canvas card unavailable';
+      link.replaceWith(card);
+      const endpoint=new URL(`/share/${encodeURIComponent(scopeOf(card)!)}/canvas-card`,location.origin);
+      endpoint.searchParams.set('path',url.searchParams.get('path')??'');
+      try{endpoint.searchParams.set('node',link.dataset.linkKind==='markdown'?decodeURIComponent(id):id);}catch{continue;}
+      void fetch(endpoint,{credentials:'same-origin'}).then(async response=>{
+        if(!response.ok)return;
+        const result=await response.json();
+        if(typeof result.content==='string') card.textContent=result.content;
+      }).catch(()=>{});
+      continue;
+    }
     const viewer=new URL(`/share/${encodeURIComponent(scopeOf(link)!)}/canvas`,location.origin);
     viewer.searchParams.set('path',url.searchParams.get('path')??'');
     let displayName:string|undefined;

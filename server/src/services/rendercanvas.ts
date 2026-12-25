@@ -1,8 +1,6 @@
-// Static HTML render of a JSON Canvas (.canvas) for the public share page
-// (FR-10 share + FR-12 canvas). Ports the pure geometry from
-// web/src/lib/canvas.ts (kept in sync by hand) and lays the nodes out absolutely,
-// drawing edges as SVG Béziers — non-interactive, but crawler-friendly and a
-// faithful snapshot. Text/embedded-note bodies reuse the markdown renderer.
+// The web editor, minimaps and public shares use the same SVG geometry.
+import {projectGroups} from "./canvasGroups.js";
+import {alignment, arrows, canvasImage as IMG_RE, imageSizeFallback, lineStyle, marker, outline, route} from './canvasGeometry.js';
 import { renderNoteHtml, escapeHtml } from './renderhtml.js';
 import * as vault from './vault.js';
 import {canvasAttachmentReferences} from './publicAttachments.js';
@@ -10,10 +8,13 @@ import {canvasAttachmentReferences} from './publicAttachments.js';
 type Side = 'top' | 'right' | 'bottom' | 'left';
 interface Rect { x: number; y: number; width: number; height: number; }
 interface CNode extends Rect {
+  collapsed?:boolean;
   id: string;
   type: 'text' | 'file' | 'link' | 'group';
   color?: string;
   text?: string;
+  styleAttributes?:Record<string,unknown>;
+  zIndex?:number;
   textAlign?: 'left' | 'center' | 'right';
   file?: string;
   subpath?: string;
@@ -27,6 +28,10 @@ export interface CanvasRenderOptions {
  renderText?:(text:string)=>Promise<string>;
 }
 interface CEdge {
+  styleAttributes?:Record<string,unknown>;
+  fromFloating?:boolean;
+  toFloating?:boolean;
+  label?:string;
   id: string;
   fromNode: string; fromSide?: Side; fromEnd?: 'none' | 'arrow';
   toNode: string; toSide?: Side; toEnd?: 'none' | 'arrow';
@@ -36,12 +41,11 @@ interface CEdge {
 const PRESET: Record<string, string> = {
   '1': '#fb464c', '2': '#e9973f', '3': '#e0de71', '4': '#44cf6e', '5': '#53dfdd', '6': '#a882ff',
 };
-const IMG_RE = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 const MD_RE = /\.(md|markdown)$/i;
 
 function resolveColor(c?: string): string | null {
   if (!c) return null;
-  return PRESET[c] ?? c;
+  return PRESET[c] ?? (/^#[0-9a-f]{6}$/i.test(c) ? c : null);
 }
 
 /** Coerce a JSON-supplied geometry field to a finite number. Untrusted `.canvas`
@@ -58,40 +62,6 @@ function safeHref(url: string): string {
   return /^(?:https?:|mailto:)/i.test(url.trim()) ? url.trim() : '';
 }
 
-function sideAnchor(n: Rect, side: Side): { x: number; y: number } {
-  switch (side) {
-    case 'top': return { x: n.x + n.width / 2, y: n.y };
-    case 'bottom': return { x: n.x + n.width / 2, y: n.y + n.height };
-    case 'left': return { x: n.x, y: n.y + n.height / 2 };
-    case 'right': return { x: n.x + n.width, y: n.y + n.height / 2 };
-  }
-}
-
-function autoSides(a: Rect, b: Rect): { from: Side; to: Side } {
-  const dx = (b.x + b.width / 2) - (a.x + a.width / 2);
-  const dy = (b.y + b.height / 2) - (a.y + a.height / 2);
-  if (Math.abs(dx) > Math.abs(dy)) return dx >= 0 ? { from: 'right', to: 'left' } : { from: 'left', to: 'right' };
-  return dy >= 0 ? { from: 'bottom', to: 'top' } : { from: 'top', to: 'bottom' };
-}
-
-function sideNormal(side: Side): { x: number; y: number } {
-  switch (side) {
-    case 'top': return { x: 0, y: -1 };
-    case 'bottom': return { x: 0, y: 1 };
-    case 'left': return { x: -1, y: 0 };
-    case 'right': return { x: 1, y: 0 };
-  }
-}
-
-function edgeD(from: { x: number; y: number }, fromSide: Side, to: { x: number; y: number }, toSide: Side): string {
-  const dist = Math.hypot(to.x - from.x, to.y - from.y);
-  const handle = Math.max(30, Math.min(dist * 0.5, 200));
-  const fn = sideNormal(fromSide), tn = sideNormal(toSide);
-  const c1 = { x: from.x + fn.x * handle, y: from.y + fn.y * handle };
-  const c2 = { x: to.x + tn.x * handle, y: to.y + tn.y * handle };
-  return `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`;
-}
-
 function bbox(nodes: CNode[]): Rect | null {
   if (!nodes.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -105,21 +75,25 @@ function bbox(nodes: CNode[]): Rect | null {
 async function renderNode(n: CNode, fileUrl: (p: string) => string, options:CanvasRenderOptions): Promise<string> {
   const expandFiles=options.expandFiles!==false;
   const col = resolveColor(n.color);
+  const form = outline(n);
+  const advanced = n.type !== 'group' && (form.shape !== 'rectangle' || form.border !== 'solid');
+  const decoration = advanced ? `<svg class="canvas-outline" aria-hidden="true" width="100%" height="100%"><path d="${form.path}" stroke-dasharray="${form.dash??''}"/><path d="${form.detail}" fill="none"/></svg>` : '';
   const style = `left:${n.x}px;top:${n.y}px;width:${n.width}px;height:${n.height}px;` +
     (col ? `--c:${escapeHtml(col)};border-color:${escapeHtml(col)};` : '');
   if (n.type === 'group') {
     const label = n.label ? `<div class="canvas-group-label">${escapeHtml(n.label)}</div>` : '';
-    return `<div class="canvas-node canvas-group" style="${style}">${label}</div>`;
+    return `<div class="canvas-node canvas-group${n.collapsed?' canvas-collapsed':''}" style="${style}">${label}</div>`;
   }
+  const appearance = advanced ? ` canvas-shaped canvas-shape-${form.shape} canvas-border-${form.border}` : '';
   if (n.type === 'text') {
-    const align = n.textAlign === 'center' || n.textAlign === 'right' ? n.textAlign : 'left';
+    const align = alignment(n);
     const text=typeof n.text==='string'?n.text:'';
     const body = text.trim() ? await (options.renderText?options.renderText(text):renderNoteHtml(text, fileUrl)) : '';
-    return `<div class="canvas-node canvas-text" style="${style}"><div class="canvas-text-body markdown-preview" style="text-align:${align}">${body}</div></div>`;
+    return `<div class="canvas-node canvas-text${appearance}" style="${style}">${decoration}<div class="canvas-text-body markdown-preview" style="text-align:${align}">${body}</div></div>`;
   }
   if (n.type === 'link') {
     const url = n.url ?? '';
-    return `<div class="canvas-node canvas-link" style="${style}"><a class="canvas-link-body" href="${escapeHtml(safeHref(url))}" target="_blank" rel="noopener nofollow"><span class="url">${escapeHtml(url)}</span></a></div>`;
+    return `<div class="canvas-node canvas-link${appearance}" style="${style}">${decoration}<a class="canvas-link-body" href="${escapeHtml(safeHref(url))}" target="_blank" rel="noopener nofollow"><span class="url">${escapeHtml(url)}</span></a></div>`;
   }
   // file node
   const file = typeof n.file==='string'?n.file:'';
@@ -128,10 +102,10 @@ async function renderNode(n: CNode, fileUrl: (p: string) => string, options:Canv
     const scope=result?.shareId?` data-public-share="${escapeHtml(result.shareId)}"`:'';
     const name=(file.split('/').pop()??file).replace(MD_RE,'');
     const fallback=`<div class="canvas-file-note"><div class="canvas-file-head"><span class="title">${escapeHtml(name)}</span></div><div class="canvas-file-body canvas-file-generic">${escapeHtml(name)}</div></div>`;
-    return `<div class="canvas-node canvas-file${result?.pdf?' canvas-pdf-card':''}" data-canvas-node="${escapeHtml(String(n.id??''))}"${scope} style="${style}">${result?.html??fallback}</div>`;
+    return `<div class="canvas-node canvas-file${appearance}${result?.pdf?' canvas-pdf-card':''}" data-canvas-node="${escapeHtml(String(n.id??''))}"${scope} style="${style}">${decoration}${result?.html??fallback}</div>`;
   }
   if (expandFiles && IMG_RE.test(file)) {
-    return `<div class="canvas-node canvas-file" style="${style}"><div class="canvas-file-img"><img src="${escapeHtml(fileUrl(file))}" alt="${escapeHtml(file)}" /></div></div>`;
+    return `<div class="canvas-node canvas-file${appearance}" style="${style}">${decoration}<div class="canvas-file-img"><img src="${escapeHtml(fileUrl(file))}" alt="${escapeHtml(file)}" /></div></div>`;
   }
   const name = (file.split('/').pop() ?? file).replace(MD_RE, '');
   let body = '';
@@ -139,7 +113,7 @@ async function renderNode(n: CNode, fileUrl: (p: string) => string, options:Canv
     const md = await vault.readFileText(file).catch(() => null);
     body = md ? await renderNoteHtml(md, fileUrl) : '';
   }
-  return `<div class="canvas-node canvas-file" style="${style}"><div class="canvas-file-note"><div class="canvas-file-head"><span class="title">${escapeHtml(name)}</span></div><div class="canvas-file-body markdown-preview">${body}</div></div></div>`;
+  return `<div class="canvas-node canvas-file${appearance}" style="${style}">${decoration}<div class="canvas-file-note"><div class="canvas-file-head"><span class="title">${escapeHtml(name)}</span></div><div class="canvas-file-body markdown-preview">${body}</div></div></div>`;
 }
 
 /**
@@ -151,14 +125,15 @@ export async function renderCanvasHtml(raw: string, fileUrl: (p: string) => stri
   try { data = JSON.parse(raw); } catch { data = {}; }
   // Normalise geometry up front: every downstream use (style attrs, bbox, the
   // `shifted` arithmetic) then operates on numbers, not attacker-supplied strings.
-  const nodes: CNode[] = (Array.isArray(data.nodes) ? data.nodes : []).filter(n=>n&&typeof n==='object').map((n) => ({
+  const allNodes: CNode[] = (Array.isArray(data.nodes) ? data.nodes : []).filter(n=>n&&typeof n==='object').map((n) => ({
     ...n,
     x: num(n.x),
     y: num(n.y),
     width: num(n.width),
     height: num(n.height),
+    ...imageSizeFallback(n),
   }));
-  const edges = Array.isArray(data.edges) ? data.edges : [];
+  const {nodes,edges}=projectGroups(allNodes,Array.isArray(data.edges) ? data.edges.filter(Boolean) : []);
   const bb = bbox(nodes);
   if (!bb) return '<div class="canvas-static-empty">This canvas is empty.</div>';
 
@@ -171,29 +146,32 @@ export async function renderCanvasHtml(raw: string, fileUrl: (p: string) => stri
   const byId = new Map(shifted.map((n) => [n.id, n]));
 
   // Groups behind everything, then other nodes (matches the editor's z-order).
-  const ordered = [...shifted.filter((n) => n.type === 'group'), ...shifted.filter((n) => n.type !== 'group')];
+  const ordered = [...shifted.filter((n) => n.type === 'group'), ...shifted.filter((n) => n.type !== 'group').sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity))];
   // A shared note budget is request-local; serial rendering cannot reserve it
   // concurrently for many large file cards.
   const rendered:string[]=[];for(const node of ordered)rendered.push(await renderNode(node,fileUrl,options));
   const nodeHtml=rendered.join('\n');
 
   const edgeSvg = edges.map((e) => {
+    if (!e) return "";
     const a = byId.get(e.fromNode), b = byId.get(e.toNode);
     if (!a || !b) return '';
-    const sides = e.fromSide && e.toSide ? { from: e.fromSide, to: e.toSide } : autoSides(a, b);
-    const from = sideAnchor(a, e.fromSide ?? sides.from);
-    const to = sideAnchor(b, e.toSide ?? sides.to);
-    const d = edgeD(from, e.fromSide ?? sides.from, to, e.toSide ?? sides.to);
+    const {d,mid} = route(e,a,b,shifted);
+    const {dash,arrow} = lineStyle(e);
     const col = resolveColor(e.color) ?? 'var(--canvas-edge, #888)';
-    const markerEnd = (e.toEnd ?? 'arrow') === 'arrow' ? ' marker-end="url(#cv-arrow)"' : '';
-    const markerStart = e.fromEnd === 'arrow' ? ' marker-start="url(#cv-arrow)"' : '';
-    return `<path d="${d}" fill="none" stroke="${escapeHtml(col)}" stroke-width="2"${markerEnd}${markerStart} style="color:${escapeHtml(col)}" />`;
+    const markerEnd = (e.toEnd ?? 'arrow') === 'arrow' ? ` marker-end="url(#cv-${arrow})"` : '';
+    const markerStart = e.fromEnd === 'arrow' ? ` marker-start="url(#cv-${arrow})"` : '';
+    const label = typeof e.label==='string' ? `<text class="canvas-edge-caption" x="${mid.x}" y="${mid.y}" text-anchor="middle">${escapeHtml(e.label)}</text>` : '';
+    return `<path d="${d}" fill="none" stroke="${col}" stroke-dasharray="${dash??''}" stroke-width="2"${markerEnd}${markerStart} />${label}`;
   }).join('\n');
 
   return `<div class="canvas-public-viewport" id="cv-viewport">
 <div class="canvas-static" id="cv-world"${options.shareId?` data-public-share="${escapeHtml(options.shareId)}"`:''} data-w="${W}" data-h="${H}" style="width:${W}px;height:${H}px">
 <svg class="canvas-edges" style="overflow:visible;position:absolute;left:0;top:0;width:1px;height:1px">
-<defs><marker id="cv-arrow" markerWidth="14" markerHeight="14" refX="11" refY="5.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L11,5.5 L0,11 Z" fill="context-stroke" /></marker></defs>
+<defs>${arrows.map(arrow=>{
+  const {path,fill}=marker(arrow);
+  return `<marker id="cv-${arrow}" markerWidth="14" markerHeight="14" refX="11" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="${path}" fill="${fill}" stroke="context-stroke" /></marker>`;
+}).join('')}</defs>
 ${edgeSvg}
 </svg>
 ${nodeHtml}
@@ -241,7 +219,7 @@ export function canvasViewerScript(nonce: string): string {
 export function canvasDescription(raw: string, max = 160): string {
   let data: { nodes?: CNode[] };
   try { data = JSON.parse(raw); } catch { return ''; }
-  const parts = (data.nodes ?? [])
+  const parts = projectGroups(data.nodes ?? [],[]).nodes
     .filter((n) => n.type === 'text' && (n.text ?? '').trim())
     .map((n) => (n.text ?? '').replace(/[#*_~`>|[\]]/g, ' ').replace(/\s+/g, ' ').trim());
   const body = parts.join(' · ').trim();
@@ -258,7 +236,7 @@ export async function canvasEmbedTargets(raw:string):Promise<string[]>{
 export function canvasFirstImage(raw: string): string | null {
   let data: { nodes?: CNode[] };
   try { data = JSON.parse(raw); } catch { return null; }
-  for (const n of data.nodes ?? []) {
+  for (const n of projectGroups(data.nodes ?? [],[]).nodes) {
     if (n.type === 'file' && n.file && IMG_RE.test(n.file)) return n.file;
   }
   return null;

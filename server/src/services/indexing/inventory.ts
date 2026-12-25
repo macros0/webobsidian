@@ -1,13 +1,13 @@
 import { promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { parseNote } from '../markdown.js';
+import {indexDocument} from '../canvasIndex.js';
 import type { FileStamp, InventoryScan, ReadResult } from './types.js';
 
 export function isVisiblePath(rel: string): boolean {
   return !!rel && !path.isAbsolute(rel) && !rel.split(/[\\/]/).some(p => !p || p.startsWith('.') || p === 'node_modules');
 }
-export function isMarkdown(rel: string): boolean { return /\.(md|markdown)$/i.test(rel); }
+export function isIndexable(rel: string): boolean { return /\.(md|markdown|canvas)$/i.test(rel); }
 export function sameStamp(a: FileStamp, b: FileStamp): boolean {
   return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino;
 }
@@ -64,7 +64,7 @@ export async function scanInventory(root: string, allowedRoots: string[] = []): 
 }
 
 export async function readStableNote(root: string, rel: string, previousHash?: string, allowedRoots: string[] = []): Promise<ReadResult> {
-  if (!isVisiblePath(rel) || !isMarkdown(rel)) return { kind: 'retry', code: 'INVALID_PATH' };
+  if (!isVisiblePath(rel) || !isIndexable(rel)) return { kind: 'retry', code: 'INVALID_PATH' };
   const abs = path.resolve(root, rel);
   if (!inside(abs, path.resolve(root))) return { kind: 'retry', code: 'INVALID_PATH' };
   try {
@@ -80,7 +80,7 @@ export async function readStableNote(root: string, rel: string, previousHash?: s
     } finally { await handle.close(); }
     if (!sameStamp(before, after) || await fs.realpath(abs) !== real || !sameStamp(after, stamp(await fs.stat(abs)))) return { kind: 'retry', code: 'CHANGED_DURING_READ' };
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    return { kind: 'ok', stamp: after, sha256, ...(sha256 === previousHash ? {} : { parsed: parseNote(rel, bytes.toString('utf8')) }) };
+    return { kind: 'ok', stamp: after, sha256, ...(sha256 === previousHash ? {} : { parsed: indexDocument(rel, bytes.toString('utf8')) }) };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? 'READ_ERROR';
     return code === 'ENOENT' ? { kind: 'missing' } : { kind: 'retry', code };

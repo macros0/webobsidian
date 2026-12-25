@@ -44,14 +44,14 @@ export function urlToPath(pathname: string): string | null {
 /** True while we're applying a popstate — suppresses the pushState echo. */
 let applyingPop = false;
 let started = false;
-const fragmentFile=(path:string|null)=>/\.(pdf|md|markdown)$/i.test(path??'');
+const fragmentFile=(path:string|null)=>/\.(pdf|md|markdown|canvas)$/i.test(path??'');
 const activeFragment=(state:ReturnType<typeof useStore.getState>)=>{
  if(/\.pdf$/i.test(state.activePath??''))return state.tabs.find(tab=>tab.path===state.activePath)?.pdfFragment??'';
- return /\.(md|markdown)$/i.test(state.activePath??'')&&state.noteNavigation?.path===state.activePath?encodeURIComponent(state.noteNavigation.fragment):'';
+ return /\.(md|markdown|canvas)$/i.test(state.activePath??'')&&state.noteNavigation?.path===state.activePath?encodeURIComponent(state.noteNavigation.fragment):'';
 };
 function fragmentOptions(path:string|null,hash:string){
  if(/\.pdf$/i.test(path??''))return {pdfFragment:hash};
- if(/\.(md|markdown)$/i.test(path??'')){let fragment=hash;try{fragment=decodeURIComponent(fragment)}catch{}return {noteFragment:fragment}}
+ if(/\.(md|markdown|canvas)$/i.test(path??'')){let fragment=hash;try{fragment=decodeURIComponent(fragment)}catch{}return {noteFragment:fragment}}
  return undefined;
 }
 const canonicalFragment=(path:string|null,hash:string)=>{

@@ -12,8 +12,8 @@ import { createHash } from 'node:crypto';
  * Adopted from the fork `blueberry6401/webobsidian` (their `services/noteversion.ts`);
  * see docs/UPSTREAM_PR_MERGES.md → "Adopted from other forks".
  */
-export function contentVersion(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex').slice(0, 16);
+export function contentVersion(content: string | Buffer): string {
+  return createHash('sha256').update(content).digest('hex').slice(0, 16);
 }
 
 export type VersionCheck = { ok: true } | { ok: false; currentVersion: string };
@@ -29,7 +29,7 @@ export type VersionCheck = { ok: true } | { ok: false; currentVersion: string };
  *    note). Any other value is a conflict — without this, a write racing a
  *    delete could silently recreate the note.
  */
-export function checkVersion(current: string | null, baseVersion: string): VersionCheck {
+export function checkVersion(current: string | Buffer | null, baseVersion: string): VersionCheck {
   if (current === null) {
     return baseVersion === '' ? { ok: true } : { ok: false, currentVersion: '' };
   }

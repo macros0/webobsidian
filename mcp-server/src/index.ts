@@ -8,4 +8,4 @@ if (!apiKey) {
   process.exit(1);
 }
 const api = createAgentApiClient({ baseUrl: process.env.WEBOBSIDIAN_BASE_URL ?? 'http://localhost:8787', apiKey });
-await createMcpServer(api).connect(new StdioServerTransport());
+await createMcpServer(api, process.env.WEBOBSIDIAN_TRANSFER_DIR).connect(new StdioServerTransport());

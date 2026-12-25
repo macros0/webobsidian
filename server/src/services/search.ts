@@ -3,6 +3,7 @@ import MiniSearch from 'minisearch';
 import { getSettings } from './settings.js';
 import { INDEX_FILE, config } from '../config.js';
 import { listMarkdownFiles, readFileText } from './vault.js';
+import {indexDocument,type IndexedDocument} from './canvasIndex.js';
 import { parseNote, type ParsedNote } from './markdown.js';
 import { taskRecordFrom, type TaskRecord } from './tasks.js';
 import { getVaultPreferences } from './vaultPreferences.js';
@@ -35,6 +36,7 @@ export interface SearchHit {
 /** One match snippet within a note. `ranges` are [start,len] offsets into `text`
  *  marking where the query terms occur (for highlighting). */
 export interface MatchContext {
+  nodeId?:string;
   text: string;
   ranges: [number, number][];
   /** ellipsis flags — context is clipped from the surrounding body. */
@@ -113,7 +115,7 @@ export class QmdEngine {
 
   private async toDoc(rel: string): Promise<QmdDoc> {
     const raw = await readFileText(rel);
-    return this.parsedToDoc(rel, parseNote(rel, raw));
+    return this.parsedToDoc(rel, indexDocument(rel, raw));
   }
 
   private parsedToDoc(rel: string, note: ParsedNote): QmdDoc {
@@ -121,10 +123,10 @@ export class QmdEngine {
     const snippet = Buffer.from(note.body.replace(/\s+/g, ' ').trim().slice(0, 280)).toString('utf8');
     this.snippets.set(rel, snippet);
     this.tagSet.set(rel, note.tags);
-    const meta: Record<string, string> = {};
+    const meta: Record<string, string> = Object.create(null);
     for (const [k, v] of Object.entries(note.frontmatter ?? {})) meta[k] = inferPropType(k, v);
     this.propMeta.set(rel, meta);
-    const task = taskRecordFrom(rel, note);
+    const task = /\.canvas$/i.test(rel)?null:taskRecordFrom(rel, note);
     if (task) this.tasks.set(rel, task);
     else this.tasks.delete(rel);
     const body = note.body.length > QmdEngine.MAX_BODY ? note.body.slice(0, QmdEngine.MAX_BODY) : note.body;
@@ -168,7 +170,7 @@ export class QmdEngine {
   /** Full (re)build from the vault. Adds incrementally so we never hold every
    *  note's full text in a single array (keeps peak memory bounded). */
   async build(): Promise<void> {
-    const files = await listMarkdownFiles();
+    const files = await listMarkdownFiles(true);
     this.mini = this.newIndex();
     this.snippets.clear();
     this.tagSet.clear();
@@ -186,7 +188,7 @@ export class QmdEngine {
   }
 
   async upsert(rel: string): Promise<void> {
-    if (!/\.(md|markdown)$/i.test(rel)) return;
+    if (!/\.(md|markdown|canvas)$/i.test(rel)) return;
     try {
       const doc = await this.toDoc(rel);
       if (this.mini.has(rel)) this.mini.replace(doc);
@@ -258,8 +260,11 @@ export class QmdEngine {
     if (!needles.length) return { path: rel, count: 0, contexts: [] };
 
     let body = '';
+    let cards:IndexedDocument['cards'];
     try {
-      body = parseNote(rel, await readFileText(rel)).body;
+      const parsed=indexDocument(rel,await readFileText(rel));
+      body=parsed.body;
+      cards=parsed.cards;
     } catch {
       return { path: rel, count: 0, contexts: [] };
     }
@@ -289,22 +294,33 @@ export class QmdEngine {
     const contexts: MatchContext[] = [];
     let group: { start: number; len: number }[] = [];
 
+    let cardIndex=0;
+    let card:NonNullable<IndexedDocument['cards']>[number]|undefined;
     const flush = () => {
       if (!group.length || contexts.length >= MAX) {
         group = [];
         return;
       }
-      const winStart = Math.max(0, group[0].start - PAD);
+      const winStart = Math.max(card?.start??0, group[0].start - PAD);
       const lastOcc = group[group.length - 1];
-      const winEnd = Math.min(body.length, lastOcc.start + lastOcc.len + PAD);
+      const winEnd = Math.min(card?.end??body.length, lastOcc.start + lastOcc.len + PAD);
       // length-preserving newline/tab → space so range offsets stay valid
       const text = body.slice(winStart, winEnd).replace(/[\n\r\t]/g, ' ');
       const ranges = group.map((o) => [o.start - winStart, o.len] as [number, number]);
-      contexts.push({ text: text.trim(), ranges: shiftRanges(text, ranges), pre: winStart > 0, post: winEnd < body.length });
+      contexts.push({ text: text.trim(), ranges: shiftRanges(text, ranges),
+        pre: winStart > (card?.start??0), post: winEnd < (card?.end??body.length),
+        ...(card?{nodeId:card.id}:{}),
+      });
       group = [];
     };
 
     for (const o of occ) {
+      if(cards) {
+        while(cardIndex<cards.length && cards[cardIndex].end<=o.start) cardIndex++;
+        const next=cards[cardIndex];
+        const match=next && next.start<=o.start && o.start+o.len<=next.end?next:undefined;
+        if(match!==card) {flush();card=match;}
+      }
       if (group.length && o.start - (group[group.length - 1].start + group[group.length - 1].len) > MERGE_GAP) {
         flush();
       }

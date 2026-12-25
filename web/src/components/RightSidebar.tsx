@@ -1,13 +1,14 @@
+import {useIndexStatus} from '../lib/indexStatus';
 import {translateLabel as uiLabel} from "../lib/i18n/runtime";
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../lib/store';
-import { api, type NoteMatches } from '../lib/api';
+import { api, type NoteMatches, type CanvasLinks } from '../lib/api';
 import { outline } from '../lib/markdown';
 import TagsPanel from './TagsPanel';
 import Icon from './Icon';
 
-const MD_RE = /\.(md|markdown)$/i;
+const MD_RE = /\.(md|markdown|canvas)$/i;
 const name = (p: string) => p.split('/').pop()?.replace(MD_RE, '') ?? p;
 
 const TABS = [
@@ -51,7 +52,8 @@ function BacklinksPanel() {
   const activePath = useStore((s) => s.activePath);
   const content = useStore((s) => s.content);
   const openFile = useStore((s) => s.openFile);
-  const [linked, setLinked] = useState<string[]>([]);
+  const revision=useIndexStatus().status?.revision;
+  const [linked, setLinked] = useState<CanvasLinks['incoming']>([]);
   const [unlinked, setUnlinked] = useState<NoteMatches[]>([]);
   const [openLinked, setOpenLinked] = useState(true);
   const [openUnlinked, setOpenUnlinked] = useState(true);
@@ -61,8 +63,12 @@ function BacklinksPanel() {
       setLinked([]);
       return;
     }
-    api.backlinks(activePath).then((r) => setLinked(r.backlinks)).catch(() => setLinked([]));
-  }, [activePath, content]);
+    let stale=false;
+    api.backlinks(activePath).then(r=>{
+      if(!stale) setLinked(r.references??r.backlinks.map(path=>({path})));
+    }).catch(()=>{if(!stale) setLinked([]);});
+    return ()=>{stale=true;};
+  }, [activePath,content,revision]);
 
   useEffect(() => {
     if (!activePath || !MD_RE.test(activePath)) {
@@ -74,7 +80,7 @@ function BacklinksPanel() {
     (async () => {
       try {
         const { hits } = await api.search(title, 100);
-        const linkedSet = new Set(linked);
+        const linkedSet = new Set(linked.map(ref=>ref.path));
         const candidates = hits
           .filter((h) => h.path !== activePath && !linkedSet.has(h.path) && MD_RE.test(h.path))
           .slice(0, 30)
@@ -105,9 +111,9 @@ function BacklinksPanel() {
         <Section title={uiText("plugins.backlinks.label-linked-mentions")} count={linked.length} open={openLinked} onToggle={() => setOpenLinked(!openLinked)}>
           {linked.length === 0 && <div className="panel-item">{uiText("plugins.backlinks.label-no-backlinks")}</div>}
           {linked.map((b) => (
-            <div key={b} className="mention-box">
-              <div className="mention-src" onClick={() => openFile(b)}>
-                {name(b)}
+            <div key={b.path+'#'+(b.nodeId??'')} className="mention-box">
+              <div className="mention-src" onClick={() => openFile(b.path,b.nodeId?{noteFragment:b.nodeId}:undefined)}>
+                {name(b.path)}
               </div>
               <div style={{ color: 'var(--text-faint)' }}>{uiText("webobsidian.links-to-d5c72a")} {name(activePath ?? '')}</div>
             </div>
@@ -149,7 +155,19 @@ function OutgoingPanel() {
   const openWikilink = useStore((s) => s.openWikilink);
   const [resolved, setResolved] = useState<Record<string, string | null>>({});
 
+  const revision=useIndexStatus().status?.revision;
+  const canvas=!!activePath && /\.canvas$/i.test(activePath);
+  const [outgoing,setOutgoing]=useState<CanvasLinks['outgoing']>([]);
+  useEffect(()=>{
+    if(!canvas || !activePath) {setOutgoing([]);return;}
+    let stale=false;
+    api.canvasLinks([activePath]).then(r=>{
+      if(!stale) setOutgoing(r.links[0]?.outgoing??[]);
+    }).catch(()=>{if(!stale) setOutgoing([]);});
+    return ()=>{stale=true;};
+  },[activePath,canvas,revision,content]);
   const targets = useMemo(() => {
+    if(canvas) return [...new Set(outgoing.map(ref=>ref.target))];
     const out: string[] = [];
     const seen = new Set<string>();
     for (const m of content.matchAll(/!?\[\[([^\]]+?)\]\]/g)) {
@@ -160,9 +178,10 @@ function OutgoingPanel() {
       }
     }
     return out.slice(0, 200);
-  }, [content, languageRevision]);
+  }, [content, languageRevision,canvas,outgoing]);
 
   useEffect(() => {
+    if(canvas) {setResolved(Object.fromEntries(outgoing.map(ref=>[ref.target,ref.path??null])));return;}
     let stale = false;
     Promise.all(
       targets.map((t) =>
@@ -177,7 +196,7 @@ function OutgoingPanel() {
     return () => {
       stale = true;
     };
-  }, [targets]);
+  }, [targets,canvas,outgoing]);
 
   const links = targets.filter((t) => resolved[t] !== undefined && resolved[t] !== null);
   // /api/resolve only knows notes — an unresolved attachment embed (image/pdf/…)
@@ -200,7 +219,7 @@ function OutgoingPanel() {
         </div>
         {links.length === 0 && <div className="panel-item">{uiText("webobsidian.no-outgoing-links-ecad85")}</div>}
         {links.map((t) => (
-          <div key={t} className="outgoing-item" onClick={() => openWikilink(t)} title={resolved[t] ?? t}>
+          <div key={t} className="outgoing-item" onClick={() => canvas && resolved[t] && !t.includes('#')?useStore.getState().openFile(resolved[t]!):openWikilink(t)} title={resolved[t] ?? t}>
             <Icon name="file-text" size={14} />
             <span>{t}</span>
           </div>

@@ -257,7 +257,8 @@ export default function Workspace() {
                 get label() {return uiText("webobsidian.find-6383e5");},
                 icon: 'search',
                 onClick: () => {
-                  if (!editorFind()) notify(uiText("webobsidian.open-the-note-to-search-inside-it-1d417f"));
+                  if (/\.canvas$/i.test(path)) window.dispatchEvent(new CustomEvent('canvas-command',{detail:'find'}));
+                  else if (!editorFind()) notify(uiText("webobsidian.open-the-note-to-search-inside-it-1d417f"));
                 },
               },
             ]

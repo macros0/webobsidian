@@ -21,6 +21,15 @@ it('updates resolved wiki and Markdown references when renaming a note', async (
   expect(await vault.readFileText('audit/source.md')).toBe('[[renamed#Heading|alias]] [Target](renamed.md#Heading)');
 });
 
+it('preserves the card ID when renaming linked boards',async()=>{
+  const raw=JSON.stringify({metadata:{version:'1.0-1.0',startNode:'abc'},nodes:[{id:'abc',type:'text',text:'Hi'}]});
+  await vault.writeFileText('Board.canvas',raw);
+  await vault.writeFileText('Link.md','[[Board.canvas#abc|Card]] ![[Board.canvas#abc]]');
+  await vault.rename('Board.canvas','Plan.canvas');
+  expect(await vault.readFileText('Link.md')).toBe('[[Plan.canvas#abc|Card]] ![[Plan.canvas#abc]]');
+  expect(await vault.readFileText('Plan.canvas')).toBe(raw);
+});
+
 it('updates folder links, moved outgoing links and canvas while preserving code and ambiguous neighbours', async () => {
   await vault.writeFileText('a/target.md', 'a');
   await vault.writeFileText('b/target.md', 'b');

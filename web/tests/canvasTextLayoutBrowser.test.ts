@@ -33,6 +33,10 @@ const nodes = [
   {id:'sap',type:'text',x:300,y:200,width:250,height:60,text:'SAP: Загрузка сообщений проактива'},
   {id:'instruction',type:'text',x:600,y:200,width:250,height:250,text:'Проверяем наличие ранее загруженных сумм в 2010 ИТ, читаем во по годам SI* на начало года получения сообщения'},
   {id:'empty',type:'text',x:0,y:500,width:250,height:140,text:' '},
+  {id:'diamond',type:'text',x:300,y:500,width:243,height:160,color:'6',
+    text:'Уже есть 10010 или 32210 сообщение',styleAttributes:{shape:'diamond',textAlign:'center'}},
+  {id:'diamond2',type:'text',x:600,y:500,width:243,height:160,color:'6',
+    text:'Загружены ИТ и 111 сообщение',styleAttributes:{shape:'diamond',textAlign:'center'}},
 ];
 const original = JSON.stringify({nodes, edges:[]});
 useStore.setState({activePath:'test.canvas',content:original,dirty:false});
@@ -48,10 +52,20 @@ window.run = async () => {
   document.body.append(host);
   const root = createRoot(host);
   root.render(<CanvasView/>);
-  for (let i=0;i<100 && host.querySelectorAll('.canvas-text-body p').length<6;i++) await wait();
+  for (let i=0;i<100 && host.querySelectorAll('.canvas-text-body p').length<8;i++) await wait();
   await document.fonts.ready;
   const bodies = [...host.querySelectorAll('.canvas-text-body')];
   const short = bodies[0], long = bodies[1];
+  const diamonds = [...host.querySelectorAll('.canvas-shape-diamond .canvas-text-body')];
+  check(diamonds.length===2, 'both decision cards rendered');
+  for (const body of diamonds) {
+    const text = body.querySelector('p').getBoundingClientRect();
+    const bounds = body.getBoundingClientRect();
+    check(body.scrollHeight<=body.clientHeight+1 && body.scrollWidth<=body.clientWidth+1,
+      'diamond should fit without scrolling: '+body.scrollHeight+'/'+body.clientHeight);
+    check(text.top>=bounds.top && text.bottom<=bounds.bottom, 'all lines visible inside the diamond');
+    check(Math.abs(text.top+text.bottom-bounds.top-bounds.bottom)<2, 'diamond text is vertically centered');
+  }
   check(short && long, 'both cards rendered');
   const placeholder=host.querySelector('.canvas-placeholder');
   check(placeholder.getBoundingClientRect().top-placeholder.closest('.canvas-node').getBoundingClientRect().top>=11, 'empty cards retain vertical spacing');
@@ -105,7 +119,7 @@ window.run = async () => {
   const menu = host.querySelector('.canvas-menu');
   check(menu?.querySelector('[title="Edit"]'), 'selection toolbar includes the native Edit action');
   check(JSON.stringify([...menu.querySelectorAll('.canvas-menu-row button')].map(button => button.title)) ===
-    JSON.stringify(['Remove','Set color','Zoom to selection','Edit']), 'single text selection shows the four native actions');
+    JSON.stringify(['Remove','Canvas style and connections','Set color','Zoom to selection','Edit']), 'single text selection includes styles and the original actions');
   check(menu.querySelector('.canvas-menu-row').getBoundingClientRect().height === 34, 'native compact toolbar height');
   menu.querySelector('[title="Zoom to selection"]').click();
   await wait();

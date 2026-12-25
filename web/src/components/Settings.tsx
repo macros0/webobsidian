@@ -1,5 +1,6 @@
 import {translateLabel as uiLabel} from "../lib/i18n/runtime";
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
+import {CanvasPreferences} from './CanvasStyleMenu';
 import LanguageSettings from './LanguageSettings';
 import {loadPlugins,usePluginStates} from '../lib/plugins';
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ import ToolbarSettings from './toolbar/ToolbarSettings';
 import {useIndexStatus,indexStatusMessage,refreshIndexStatus,resetIndexStatus} from '../lib/indexStatus';
 import {useVaultPreferences,getVaultPreferences,resetVaultPreferences,importMobileToolbarCommands,mobileToolbarCommandMappings} from '../lib/vaultPreferences';
 
-type Section = 'vault' | 'git' | 'api' | 'sharing' | 'plugins' | 'appearance' | 'language' | 'toolbar' | 'codeFiles' | 'account' | 'about';
+type Section = 'vault' | 'git' | 'api' | 'sharing' | 'plugins' | 'appearance' | 'language' | 'toolbar' | 'canvas' | 'codeFiles' | 'account' | 'about';
 
 export default function Settings() {
   const languageRevision = useLanguage().revision;
@@ -34,13 +35,14 @@ export default function Settings() {
       <div className="modal settings-modal" onClick={(e) => e.stopPropagation()}>
         <div className="settings-layout">
           <div className="settings-nav">
-            {(['vault', 'git', 'api', 'sharing', 'plugins', 'appearance', 'language', 'toolbar', 'codeFiles', 'account', 'about'] as Section[]).map((s) => (
+            {(['vault', 'git', 'api', 'sharing', 'plugins', 'appearance', 'language', 'toolbar', 'canvas', 'codeFiles', 'account', 'about'] as Section[]).map((s) => (
               <button key={s} className={section === s ? 'active' : ''} onClick={() => setSection(s)}>
                 {uiLabel(labels[s])}
               </button>
             ))}
           </div>
           <div className="settings-content">
+            {section === 'canvas' && <CanvasPreferences />}
             {section === 'language' && <LanguageSettings />}
             {settings && section === "vault" && <VaultSettings s={settings} reload={() => api.getSettings().then(setSettings)} />}
             {settings && section === "git" && <GitSettings s={settings} reload={() => api.getSettings().then(setSettings)} />}
@@ -60,6 +62,7 @@ export default function Settings() {
 }
 
 const labels: Record<Section, string> = {
+  canvas: 'Canvas',
   get language() {return uiText('setting.about.option-language');},
   get vault() {return uiText("webobsidian.vault-files-8abe8d");},
   get git() {return uiText("webobsidian.github-sync-3bd85c");},

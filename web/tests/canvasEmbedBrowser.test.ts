@@ -44,6 +44,11 @@ test('native Canvas shapes and generic file cards work in live, reading and HTML
        title.click();await wait();check(opened.length===1&&opened[0].target==='Board.canvas'&&opened[0].from==='Host.md',mode+': title opens canvas exactly once with context');
        opened=[];svg.dispatchEvent(new MouseEvent('click',{bubbles:true}));await wait();check(opened.length===1,mode+': minimap opens canvas once');
        check(useStore.getState().content===source,mode+': opening canvas preserves source');
+       await mount(mode,'# Host\\n\\n![[Board.canvas#a]]');await until(()=>document.querySelector('.canvas-card-embed'),mode+': card loaded');
+       const card=document.querySelector('.canvas-card-embed');
+       check(card.textContent.includes('First card')&&!card.textContent.includes('Second card'),mode+': single card');
+       document.querySelector('.canvas-embed [aria-label="Open canvas"]').click();await wait();
+       check(opened.length===1&&opened[0].target==='Board.canvas#a',mode+': opens at card');
        await mount(mode,'# Host\\n\\n![[Child]]');await until(()=>document.querySelector('.canvas-embed svg.canvas-minimap'),'nested canvas loaded');
        document.querySelector('.canvas-embed [aria-label="Open canvas"]').click();await wait();
        check(opened.length===1&&opened[0].from==='Lab/Child.md',mode+': nested canvas keeps origin');

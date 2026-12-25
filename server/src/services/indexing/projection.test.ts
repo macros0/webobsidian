@@ -6,6 +6,16 @@ import { backlinksFor, resolveLink } from '../links.js';
 import { resolveFile } from '../fileindex.js';
 
 describe('IndexProjection', () => {
+  it('keeps search contexts on their individual cards',async()=>{
+    const vault=await import('../vault.js');
+    vi.spyOn(vault,'readFileText').mockResolvedValueOnce(JSON.stringify({nodes:[
+      {id:'a',type:'text',text:'Первый текст'},{id:'b',type:'text',text:'Второй текст'},
+    ]}));
+    const p=new IndexProjection();
+    const result=await p.search.matchesFor('Board.canvas',['текст']);
+    expect(result.contexts.map(c=>[c.nodeId,c.text])).toEqual([['a','Первый текст'],['b','Второй текст']]);
+    vi.restoreAllMocks();
+  });
   it('keeps published links/files consistent with incremental search updates',()=>{
     const p=new IndexProjection();p.publish();
     p.applyNote('New.md',parseNote('New.md','[[Target]]'));

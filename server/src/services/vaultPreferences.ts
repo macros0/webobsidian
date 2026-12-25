@@ -34,7 +34,8 @@ function attachmentRule(app:{raw:Record<string,unknown>;exists:boolean},attachme
  if(!app.exists)return `./${attachmentDir}`;
  const value=app.raw.attachmentFolderPath;
  if(value!==undefined&&typeof value!=='string')throw Object.assign(Error('Invalid Obsidian attachmentFolderPath in .obsidian/app.json'),{status:400});
- return value as string|undefined??'/';
+ // Obsidian uses both "." and "./" for the current note's folder.
+ return value === '.' ? './' : value ?? '/';
 }
 /** Strict uploader policy. Unlike presentation fallbacks, malformed app.json blocks uploads. */
 export async function getAttachmentFolderSetting(capturedVaultPath?:string):Promise<string>{

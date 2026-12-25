@@ -3925,3 +3925,871 @@ translation=Сравнить изменения
 [webobsidian.external-reload]
 original=Reload note
 translation=Обновить статью
+
+[canvas.invalid]
+original=Canvas cannot be edited. Check the source below.
+translation=Доску нельзя редактировать. Проверьте исходный текст ниже.
+
+[canvas.source]
+original=Canvas source
+translation=Исходный текст доски
+
+[canvas.style]
+original=Canvas style and connections
+translation=Оформление и связи
+
+[canvas.styles]
+original=Card styles
+translation=Оформление карточек
+
+[canvas.connections]
+original=Connection tools
+translation=Инструменты связей
+
+[canvas.shape]
+original=Shape
+translation=Форма
+
+[canvas.rectangle]
+original=Rectangle
+translation=Прямоугольник
+
+[canvas.pill]
+original=Pill
+translation=Капсула
+
+[canvas.diamond]
+original=Diamond
+translation=Ромб
+
+[canvas.parallelogram]
+original=Parallelogram
+translation=Параллелограмм
+
+[canvas.circle]
+original=Circle
+translation=Круг
+
+[canvas.predefined-process]
+original=Predefined process
+translation=Предопределённый процесс
+
+[canvas.document]
+original=Document
+translation=Документ
+
+[canvas.database]
+original=Database
+translation=База данных
+
+[canvas.border]
+original=Border
+translation=Рамка
+
+[canvas.solid]
+original=Solid
+translation=Сплошная
+
+[canvas.dashed]
+original=Dashed
+translation=Штриховая
+
+[canvas.dotted]
+original=Dotted
+translation=Точечная
+
+[canvas.invisible]
+original=Invisible
+translation=Невидимая
+
+[canvas.textAlign]
+original=Text alignment
+translation=Выравнивание текста
+
+[canvas.left]
+original=Left
+translation=Слева
+
+[canvas.center]
+original=Center
+translation=По центру
+
+[canvas.right]
+original=Right
+translation=Справа
+
+[canvas.dynamicHeight]
+original=Automatic height
+translation=Автовысота
+
+[canvas.ratio]
+original=Lock aspect ratio
+translation=Сохранять пропорции
+
+[canvas.template]
+original=Template name
+translation=Имя шаблона
+
+[canvas.save]
+original=Save
+translation=Сохранить
+
+[canvas.path]
+original=Line
+translation=Линия
+
+[canvas.arrow]
+original=Arrowhead
+translation=Наконечник
+
+[canvas.pathfindingMethod]
+original=Routing
+translation=Маршрут
+
+[canvas.long-dashed]
+original=Long dashes
+translation=Длинные штрихи
+
+[canvas.short-dashed]
+original=Short dashes
+translation=Короткие штрихи
+
+[canvas.triangle]
+original=Triangle
+translation=Треугольник
+
+[canvas.triangle-outline]
+original=Outlined triangle
+translation=Контурный треугольник
+
+[canvas.thin-triangle]
+original=Open triangle
+translation=Открытый треугольник
+
+[canvas.halved-triangle]
+original=Half triangle
+translation=Половина треугольника
+
+[canvas.diamond-outline]
+original=Outlined diamond
+translation=Контурный ромб
+
+[canvas.circle-outline]
+original=Outlined circle
+translation=Контурный круг
+
+[canvas.blunt]
+original=Bar
+translation=Черта
+
+[canvas.bezier]
+original=Curve
+translation=Кривая
+
+[canvas.direct]
+original=Straight
+translation=Прямая
+
+[canvas.square]
+original=Right angles
+translation=Прямые углы
+
+[canvas.a-star]
+original=Avoid obstacles (A*)
+translation=Обход препятствий (A*)
+
+[canvas.fromFloating]
+original=Floating start
+translation=Плавающее начало
+
+[canvas.toFloating]
+original=Floating end
+translation=Плавающий конец
+
+[canvas.reverse]
+original=Reverse connection
+translation=Развернуть связь
+
+[canvas.incoming]
+original=Select incoming
+translation=Выбрать входящие
+
+[canvas.outgoing]
+original=Select outgoing
+translation=Выбрать исходящие
+
+[canvas.both]
+original=Select connected edges
+translation=Выбрать все связи карточек
+
+[canvas.storage]
+original=Canvas settings unavailable
+translation=Настройки Canvas недоступны
+
+[canvas.snap]
+original=Snap to grid
+translation=Привязка к сетке
+
+[canvas.textWidth]
+original=Text card width
+translation=Ширина текстовой карточки
+
+[canvas.textHeight]
+original=Text card height
+translation=Высота текстовой карточки
+
+[canvas.fileWidth]
+original=File card width
+translation=Ширина карточки файла
+
+[canvas.fileHeight]
+original=File card height
+translation=Высота карточки файла
+
+[canvas.grid]
+original=Grid spacing
+translation=Шаг сетки
+
+[canvas.colors]
+original=Custom colors
+translation=Свои цвета
+
+[canvas.select]
+original=Select a card or connection first.
+translation=Сначала выделите карточку или связь.
+
+[canvas.json]
+original=Invalid JSON.
+translation=Ошибка синтаксиса JSON.
+
+[canvas.skippedCards]
+original=Cards hidden due to errors: {{count}}. Their data and connections are preserved.
+translation=Скрыто карточек с ошибками: {{count}}. Их данные и связи сохраняются.
+
+[canvas.schema]
+original=Invalid card, connection or document fields.
+translation=Проверьте поля карточек, связей и документа.
+
+[canvas.find]
+original=Find on canvas
+translation=Найти на доске
+
+[canvas.focus]
+original=Focus mode
+translation=Режим фокуса
+
+[canvas.readonly]
+original=Read-only mode
+translation=Режим чтения
+
+[canvas.lockPan]
+original=Lock panning
+translation=Блокировать перемещение доски
+
+[canvas.lockZoom]
+original=Lock zoom
+translation=Блокировать масштаб
+
+[canvas.group]
+original=Create group
+translation=Создать группу
+
+[canvas.collapse]
+original=Toggle group
+translation=Свернуть или развернуть группу
+
+[canvas.expandGroup]
+original=Expand group
+translation=Развернуть группу
+
+[canvas.collapseGroup]
+original=Collapse group
+translation=Свернуть группу
+
+[canvas.renameGroup]
+original=Rename group
+translation=Переименовать группу
+
+[canvas.allEdges]
+original=Select all connections
+translation=Выбрать все связи
+
+[canvas.swap]
+original=Swap cards
+translation=Поменять карточки местами
+
+[canvas.flipX]
+original=Flip horizontally
+translation=Отразить по горизонтали
+
+[canvas.flipY]
+original=Flip vertically
+translation=Отразить по вертикали
+
+[canvas.fit]
+original=Fit canvas
+translation=Показать всю доску
+
+[canvas.zoomSelection]
+original=Zoom to selection
+translation=Приблизить выделение
+
+[canvas.groupTools]
+original=Group tools
+translation=Инструменты групп
+
+[canvas.focusTools]
+original=Focus tools
+translation=Режим фокуса
+
+[canvas.detailZoom]
+original=Show contents above zoom (%)
+translation=Показывать содержимое при масштабе выше (%)
+
+[canvas.next]
+original=Next match
+translation=Следующее совпадение
+
+[canvas.previous]
+original=Previous match
+translation=Предыдущее совпадение
+
+[canvas.close]
+original=Close
+translation=Закрыть
+
+[canvas.selectOne]
+original=Select one card first.
+translation=Сначала выделите одну карточку.
+
+[canvas.selectTwo]
+original=Select two cards first.
+translation=Сначала выделите две карточки.
+
+[canvas.selectGroup]
+original=Select a group first.
+translation=Сначала выделите группу.
+
+[canvas.noMatch]
+original=No matches
+translation=Совпадений нет
+
+[canvas.reading]
+original=Reading
+translation=Чтение
+
+[canvas.readBlocked]
+original=Switch to editing to change the canvas.
+translation=Переключитесь в режим редактирования, чтобы изменить доску.
+
+[canvas.searching]
+original=Searching notes…
+translation=Поиск по заметкам…
+
+[canvas.unavailable]
+original=Some notes could not be read.
+translation=Не удалось прочитать некоторые заметки.
+
+[canvas.details]
+original=Canvas controls
+translation=Управление доской
+
+[canvas.navigate-up]
+original=Move selection up
+translation=Перейти вверх
+
+[canvas.navigate-down]
+original=Move selection down
+translation=Перейти вниз
+
+[canvas.navigate-right]
+original=Move selection right
+translation=Перейти вправо
+
+[canvas.navigate-left]
+original=Move selection left
+translation=Перейти влево
+
+[canvas.clone-up]
+original=Clone card up
+translation=Клонировать карточку вверх
+
+[canvas.clone-down]
+original=Clone card down
+translation=Клонировать карточку вниз
+
+[canvas.clone-right]
+original=Clone card right
+translation=Клонировать карточку вправо
+
+[canvas.clone-left]
+original=Clone card left
+translation=Клонировать карточку влево
+
+[canvas.expand-up]
+original=Decrease card height
+translation=Уменьшить высоту карточки
+
+[canvas.expand-down]
+original=Increase card height
+translation=Увеличить высоту карточки
+
+[canvas.expand-right]
+original=Increase card width
+translation=Увеличить ширину карточки
+
+[canvas.expand-left]
+original=Decrease card width
+translation=Уменьшить ширину карточки
+
+[canvas.cssclasses]
+original=Canvas classes
+translation=Классы доски
+
+[canvas.boardClass]
+original=Canvas class
+translation=Класс доски
+
+[canvas.allBoards]
+original=All canvases
+translation=Все доски
+
+[canvas.customStyles]
+original=Custom styles
+translation=Пользовательские стили
+
+[canvas.newStyle]
+original=New style
+translation=Новый стиль
+
+[canvas.styleName]
+original=Style name
+translation=Название стиля
+
+[canvas.cardStyle]
+original=Card
+translation=Карточка
+
+[canvas.edgeStyle]
+original=Connection
+translation=Связь
+
+[canvas.strokeWidth]
+original=Line width
+translation=Толщина линии
+
+[canvas.defaultStyle]
+original=Default
+translation=По умолчанию
+
+[canvas.invalidStyle]
+original=Check the name, attribute, value, class and line width. The combination must be unique.
+translation=Проверьте название, атрибут, значение, класс и толщину линии. Сочетание должно быть уникальным.
+
+[canvas.palette]
+original=Palette
+translation=Палитра
+
+[canvas.paletteName]
+original=Palette name
+translation=Название палитры
+
+[canvas.copyPalette]
+original=Save a copy
+translation=Сохранить копию
+
+[canvas.defaultPalette]
+original=Default palette
+translation=Основная палитра
+
+[canvas.removePalette]
+original=Remove palette
+translation=Удалить палитру
+
+[canvas.addColor]
+original=Add color
+translation=Добавить цвет
+
+[canvas.importAppearance]
+original=Import Advanced Canvas settings (.json) or styles and colors (.css)
+translation=Импорт настроек Advanced Canvas (.json) или стилей и цветов (.css)
+
+[canvas.invalidImport]
+original=No supported styles, templates or colors found.
+translation=В файле нет поддерживаемых стилей, шаблонов или цветов.
+
+[canvas.applyImport]
+original=Import
+translation=Импортировать
+
+[canvas.directionShortcuts]
+original=Arrow key shortcuts for navigation, cloning and resizing
+translation=Стрелки для перехода, клонирования и изменения размера
+
+[canvas.firstSlide]
+original=Start slide
+translation=Первый слайд
+
+[canvas.portals]
+original=Canvas portals
+translation=Порталы между досками
+
+[canvas.portal]
+original=Toggle portal
+translation=Открыть или закрыть портал
+
+[canvas.openPortal]
+original=Open portal
+translation=Открыть портал
+
+[canvas.closePortal]
+original=Close portal
+translation=Закрыть портал
+
+[canvas.openBoard]
+original=Open canvas
+translation=Открыть доску
+
+[canvas.parentBoard]
+original=Back to parent canvas
+translation=Вернуться к исходной доске
+
+[canvas.portal.loading]
+original=Loading canvas…
+translation=Загрузка доски…
+
+[canvas.portal.missing]
+original=Could not open canvas
+translation=Не удалось открыть доску
+
+[canvas.portal.cycle]
+original=Circular reference
+translation=Циклическая ссылка
+
+[canvas.portal.limit]
+original=Preview limit reached
+translation=Превышен предел вложенности или размера
+
+[canvas.portal.empty]
+original=Empty canvas
+translation=Пустая доска
+
+[canvas.chooseBoard]
+original=Select a canvas card
+translation=Выберите карточку с доской Canvas
+
+[canvas.extract]
+original=Move selection to a new canvas
+translation=Перенести выделение на новую доску
+
+[canvas.selectionName]
+original=Selection
+translation=Выделение
+
+[canvas.newBoardName]
+original=Canvas name
+translation=Название доски
+
+[canvas.createBoard]
+original=Create canvas
+translation=Создать доску
+
+[canvas.invalidBoardName]
+original=Enter a valid filename
+translation=Введите допустимое имя файла
+
+[canvas.extracting]
+original=Creating canvas…
+translation=Создание доски…
+
+[canvas.extract.exists]
+original=A canvas with this name already exists.
+translation=Доска с таким именем уже существует.
+
+[canvas.extract.failed]
+original=Could not create the canvas.
+translation=Не удалось создать доску.
+
+[canvas.extract.changed]
+original=The source changed or could not be saved. Reopen it before trying again.
+translation=Исходная доска изменилась или её не удалось сохранить. Откройте её заново перед повторной попыткой.
+
+[canvas.extract.copy]
+original=A copy was created. The source update could not be confirmed. Check both canvases before retrying.
+translation=Копия создана. Не удалось подтвердить обновление исходной доски. Проверьте обе доски перед повторной попыткой.
+
+[canvas.extract.saved]
+original=Selection moved to
+translation=Выделение перенесено в
+
+[canvas.pdfPages]
+original=PDF pages
+translation=Страницы PDF
+
+[canvas.openPdf]
+original=Open PDF at this page
+translation=Открыть PDF на этой странице
+
+[canvas.pinPage]
+original=Pin PDF page
+translation=Закрепить страницу PDF
+
+[canvas.unpinPage]
+original=Unpin PDF page
+translation=Открепить страницу PDF
+
+[canvas.layoutPages]
+original=Arrange all PDF pages
+translation=Разложить PDF по страницам
+
+[canvas.annotate]
+original=Add a note over the page
+translation=Добавить пометку на странице
+
+[canvas.choosePdf]
+original=Select a PDF card
+translation=Выберите карточку PDF
+
+[canvas.previousPage]
+original=Previous page
+translation=Предыдущая страница
+
+[canvas.nextPage]
+original=Next page
+translation=Следующая страница
+
+[canvas.loadingPages]
+original=Loading PDF pages…
+translation=Загрузка страниц PDF…
+
+[canvas.pdfFailed]
+original=Could not load the PDF page
+translation=Не удалось загрузить страницу PDF
+
+[canvas.wrapSlide]
+original=Wrap selection in a slide
+translation=Поместить выделение на слайд
+
+[canvas.directionalSlides]
+original=Follow arrows by direction
+translation=Переходить по направлению стрелок
+
+[canvas.presentations]
+original=Presentations
+translation=Презентации
+
+[canvas.startPresentation]
+original=Start presentation
+translation=Начать показ
+
+[canvas.continuePresentation]
+original=Resume presentation
+translation=Продолжить показ
+
+[canvas.endPresentation]
+original=End presentation
+translation=Завершить показ
+
+[canvas.previousSlide]
+original=Previous slide
+translation=Предыдущий слайд
+
+[canvas.nextSlide]
+original=Next slide
+translation=Следующий слайд
+
+[canvas.addSlide]
+original=Add slide
+translation=Добавить слайд
+
+[canvas.slide]
+original=Slide
+translation=Слайд
+
+[canvas.setStart]
+original=Set as first slide
+translation=Сделать первым слайдом
+
+[canvas.missingStart]
+original=Select a card or group and set it as the first slide
+translation=Выберите карточку или группу и назначьте её первым слайдом
+
+[canvas.branch]
+original=Choose branch
+translation=Выбрать ветку
+
+[canvas.fullscreen]
+original=Fullscreen
+translation=Полноэкранный режим
+
+[canvas.imageExport]
+original=Image export
+translation=Экспорт изображений
+
+[canvas.exportImage]
+original=Export as image
+translation=Экспортировать как изображение
+
+[canvas.exportSelection]
+original=Export selection
+translation=Экспортировать выделение
+
+[canvas.exportScope]
+original=Area
+translation=Область
+
+[canvas.exportAll]
+original=Entire canvas
+translation=Вся доска
+
+[canvas.exportFormat]
+original=Format
+translation=Формат
+
+[canvas.exportScale]
+original=Scale
+translation=Масштаб
+
+[canvas.exportTheme]
+original=Theme
+translation=Тема
+
+[canvas.exportLight]
+original=Light
+translation=Светлая
+
+[canvas.exportDark]
+original=Dark
+translation=Тёмная
+
+[canvas.transparent]
+original=Transparent background
+translation=Прозрачный фон
+
+[canvas.hideContent]
+original=Hide content and labels
+translation=Скрыть содержимое и подписи
+
+[canvas.logo]
+original=Add WebObsidian logo
+translation=Добавить логотип WebObsidian
+
+[canvas.downloadImage]
+original=Download
+translation=Скачать
+
+[canvas.closeExport]
+original=Close export dialog
+translation=Закрыть окно экспорта
+
+[canvas.exporting]
+original=Preparing image…
+translation=Подготовка изображения…
+
+[canvas.emptyImage]
+original=Add a card before exporting
+translation=Добавьте карточку перед экспортом
+
+[canvas.exportUnavailable]
+original=Some cards could not be loaded
+translation=Часть карточек не удалось загрузить
+
+[canvas.exportSize]
+original=Image is too large. Reduce the scale or select fewer cards.
+translation=Изображение слишком большое. Уменьшите масштаб или выделите меньше карточек.
+
+[canvas.exportFailed]
+original=Could not export the image
+translation=Не удалось экспортировать изображение
+
+[canvas.properties]
+original=Canvas properties
+translation=Свойства доски
+
+[canvas.tags]
+original=Tags
+translation=Теги
+
+[canvas.aliases]
+original=Aliases
+translation=Псевдонимы
+
+[canvas.key]
+original=Property name
+translation=Имя свойства
+
+[canvas.type]
+original=Property type
+translation=Тип свойства
+
+[canvas.value]
+original=Value
+translation=Значение
+
+[canvas.text]
+original=Text
+translation=Текст
+
+[canvas.number]
+original=Number
+translation=Число
+
+[canvas.boolean]
+original=Checkbox
+translation=Флажок
+
+[canvas.list]
+original=List
+translation=Список
+
+[canvas.addProperty]
+original=Add property
+translation=Добавить свойство
+
+[canvas.invalidProperty]
+original=Check property names and values.
+translation=Проверьте имена и значения свойств.
+
+[canvas.copyCard]
+original=Copy link to card
+translation=Скопировать ссылку на карточку
+
+[canvas.copied]
+original=Card link copied
+translation=Ссылка на карточку скопирована
+
+[canvas.missingCard]
+original=Card not found
+translation=Карточка не найдена
+
+[canvas.pullIncoming]
+original=Add backlinks to canvas
+translation=Добавить заметки с обратными ссылками
+
+[canvas.pullOutgoing]
+original=Add linked notes to canvas
+translation=Добавить связанные заметки
+
+[canvas.syncEdges]
+original=Update automatic connections
+translation=Обновить автоматические связи
+
+[canvas.autoLinks]
+original=Automatic connections from canvas-edges
+translation=Автосвязи по свойству canvas-edges
+
+[canvas.selectFile]
+original=Select file cards first.
+translation=Выделите карточки файлов.
+
+[canvas.noLinks]
+original=No new linked notes.
+translation=Новых связанных заметок нет.
+
+[canvas.linksFailed]
+original=Could not load links.
+translation=Не удалось загрузить связи.
+
+[canvas.linksCurrent]
+original=Connections are up to date.
+translation=Связи уже актуальны.

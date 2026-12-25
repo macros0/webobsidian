@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { zipSync, strToU8 } from 'fflate';
+import { extractDocxText } from '../dist/docx.js';
+
+test('DOCX extraction rejects oversized XML, DTDs and empty documents', () => {
+  const document = content => Buffer.from(zipSync({ 'word/document.xml': strToU8(content) }));
+  assert.throws(() => extractDocxText(document('<x>' + 'a'.repeat(8 * 1024 * 1024) + '</x>')), /docx_xml_too_large/);
+  assert.throws(() => extractDocxText(document('<!DOCTYPE x><x/>')), /invalid_docx/);
+  assert.throws(() => extractDocxText(document('<x/>')), /docx_has_no_readable_text/);
+});
 
 test('library import needs no credentials and produces no stdout', () => {
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', "await import('@webobsidian/mcp-server/server'); await import('@webobsidian/mcp-server/client')"],
@@ -25,7 +34,10 @@ test('independent server factories retain all tool schemas and isolate APIs', as
   const first = await connect('first');
   const second = await connect('second');
   const { tools } = await first.listTools();
-  assert.deepEqual(tools.map(x => x.name).sort(), ['list_notes','read_note','write_note','append_note','edit_note','grep_note','delete_note','search_notes','get_backlinks','list_tags'].sort());
+  assert.deepEqual(tools.map(x => x.name).sort(), [
+    'list_notes','read_note','write_note','append_note','edit_note','grep_note','delete_note','search_notes','get_backlinks','list_tags',
+    'list_attachments','read_attachment','write_attachment','edit_attachment',
+  ].sort());
   assert.equal(tools.find(x => x.name === 'read_note').inputSchema.properties.path.minLength, 1);
   assert.equal(tools.find(x => x.name === 'list_notes').inputSchema.properties.limit.maximum, 500);
   assert.deepEqual(JSON.parse((await first.callTool({ name: 'list_tags', arguments: {} })).content[0].text), { tags: ['first'] });

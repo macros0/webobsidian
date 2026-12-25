@@ -5,7 +5,7 @@ import * as vault from '../services/vault.js';
 import { asyncHandler } from '../middleware/error.js';
 import { requireAuth } from '../middleware/auth.js';
 import { qmd, searchVault } from '../services/search.js';
-import { backlinksFor, graphData, resolveLink, buildLinkGraph } from '../services/links.js';
+import { backlinkDetails, backlinksForPaths, outgoingFor, canvasEdgesFor, graphData, resolveLink, buildLinkGraph } from '../services/links.js';
 import { resolveFile, indexedFilePaths } from '../services/fileindex.js';
 import { resolveReference } from '../services/fileReferences.js';
 import { readPropertyTypes, setPropertyType } from '../services/propertytypes.js';
@@ -86,9 +86,29 @@ searchRouter.get(
   asyncHandler(async (req, res) => {
     if (indexing.isStarted) indexing.assertReady();
     const rel = String(req.query.path ?? '');
-    res.json({ path: rel, backlinks: backlinksFor(rel) });
+    const references=backlinkDetails(rel);
+    res.json({path:rel,backlinks:[...new Set(references.map(ref=>ref.path))].sort(),references});
   }),
 );
+
+searchRouter.post('/canvas-links',asyncHandler(async(req,res)=>{
+  if(indexing.isStarted) indexing.assertReady();
+  const sources=req.body?.paths;
+  if(!Array.isArray(sources) || sources.length>500 || sources.some(path=>typeof path!=='string')) {
+    res.status(400).json({error:'Invalid paths'});return;
+  }
+  const {values}=await getVaultPreferences();
+  const visible=(path:string)=>!isUserIgnored(path,values.userIgnoreFilters);
+  const paths=[...new Set<string>(sources)].filter(visible);
+  const incoming=backlinksForPaths(paths);
+  const links=paths.map(path=>({
+    path,
+    outgoing:outgoingFor(path).filter(ref=>!ref.path||visible(ref.path)),
+    incoming:(incoming.get(path)??[]).filter(ref=>visible(ref.path)),
+    autoTargets:canvasEdgesFor(path).filter(visible),
+  }));
+  res.json({links});
+}));
 
 searchRouter.get(
   '/resolve',
@@ -107,12 +127,8 @@ searchRouter.get(
         }
       }
     }
-    // The link graph only indexes markdown notes, so a wikilink that points at a
-    // non-markdown file with an explicit extension (e.g. `[[Foo.canvas]]`) misses.
-    // Fall back to the vault-wide file index for those — but only when an explicit
-    // non-markdown extension is present, so a bare `[[Foo]]` still resolves to a
-    // note (or stays unresolved so the client can offer to create one).
-    let resolved = resolveLink(target);
+    // Explicit file extensions can also refer to attachments outside the graph.
+    let resolved = resolveLink(target.split('#')[0]);
     if (!resolved && /\.[^./]+$/.test(target) && !/\.(md|markdown)$/i.test(target)) {
       resolved = resolveFile(target);
     }

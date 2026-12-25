@@ -28,7 +28,13 @@ export type EditResult = EditSuccess | EditFailure;
 
 /** Non-overlapping occurrences of `find` in `content`. `find` must be non-empty. */
 function countOccurrences(content: string, find: string): number {
-  return content.split(find).length - 1;
+  let count = 0;
+  let position = 0;
+  while ((position = content.indexOf(find, position)) !== -1) {
+    count++;
+    position += find.length;
+  }
+  return count;
 }
 
 /**
@@ -39,10 +45,15 @@ function countOccurrences(content: string, find: string): number {
  *   must disambiguate (more context, or `replaceAll: true`) instead of guessing
  * - otherwise → first occurrence (or all of them with `replaceAll`)
  */
-export function applyEdit(content: string, find: string, replace: string, replaceAll: boolean): EditResult {
+export function applyEdit(content: string, find: string, replace: string, replaceAll: boolean, maxBytes?: number): EditResult {
+  if (!find) return { error: 'find_not_found' };
   const count = countOccurrences(content, find);
   if (count === 0) return { error: 'find_not_found' };
   if (count >= 2 && !replaceAll) return { error: 'find_ambiguous', count };
+  if (maxBytes !== undefined) {
+    const size = Buffer.byteLength(content) + count * (Buffer.byteLength(replace) - Buffer.byteLength(find));
+    if (size > maxBytes) throw Object.assign(new Error('attachment_too_large'), { status: 413 });
+  }
   if (replaceAll) {
     // split/join = literal replaceAll: immune to regex characters in `find` and to
     // `$`-patterns in `replace`.

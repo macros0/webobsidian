@@ -1,123 +1,62 @@
 import path from 'node:path';
 import { listMarkdownFiles, readFileText } from './vault.js';
-import { parseNote, linkKey, type ParsedNote } from './markdown.js';
+import { linkKey } from './markdown.js';
 
-interface LinkGraph {
-  /** outgoing[rel] = set of target keys */
-  outgoing: Map<string, Set<string>>;
-  /** keyToPath[linkKey] = rel path (for resolving wikilinks to files) */
-  keyToPath: Map<string, string>;
-  /** rawLinks[rel] = original wikilink targets (before normalization) */
-  rawLinks: Map<string, string[]>;
-  /** tags[rel] = tags declared in the note */
-  tags: Map<string, string[]>;
-}
+import {indexDocument,type IndexedDocument,type CanvasMetadata} from './canvasIndex.js';
+import {resolveReference} from './fileReferences.js';
 
-let graph: LinkGraph = {
-  outgoing: new Map(),
-  keyToPath: new Map(),
-  rawLinks: new Map(),
-  tags: new Map(),
-};
+type LinkEntry = {links:string[];tags:string[];canvas?:CanvasMetadata;autoTargets?:string[]};
+export interface LinkState {notes:[string,LinkEntry][]}
+let documents=new Map<string,LinkEntry>();
+let keys=new Map<string,string>();
+let aliases=new Map<string,string>();
+let paths:string[]=[];
 
-export interface LinkState { notes: [string, { links: string[]; tags: string[] }][] }
-/** Synchronous companion of an incremental search update; never rereads Markdown. */
-export function applyPublishedLink(rel:string,note?:ParsedNote):void {
-  const key=rel.replace(/\.(md|markdown)$/i,'').toLowerCase();
-  const base=path.posix.basename(key);
-  if(note){
-    graph.rawLinks.set(rel,note.links);graph.tags.set(rel,note.tags);
-    graph.outgoing.set(rel,new Set(note.links.map(linkKey)));graph.keyToPath.set(key,rel);
-    const previous=graph.keyToPath.get(base);
-    if(!previous||rel.split('/').length<previous.split('/').length||(rel.split('/').length===previous.split('/').length&&rel.localeCompare(previous)<0))graph.keyToPath.set(base,rel);
-  }else{
-    graph.rawLinks.delete(rel);graph.tags.delete(rel);graph.outgoing.delete(rel);
-    if(graph.keyToPath.get(key)===rel)graph.keyToPath.delete(key);
-    if(graph.keyToPath.get(base)===rel)graph.keyToPath.delete(base);
-    if(!graph.keyToPath.has(base)){
-      const candidates=[...graph.rawLinks.keys()].filter(p=>path.posix.basename(p).replace(/\.(md|markdown)$/i,'').toLowerCase()===base).sort((a,b)=>a.split('/').length-b.split('/').length||a.localeCompare(b));
-      if(candidates[0])graph.keyToPath.set(base,candidates[0]);
+function rebuildKeys() {
+  keys=new Map();
+  aliases=new Map();
+  paths=[...documents.keys()].sort((a,b)=>a.split('/').length-b.split('/').length||a.localeCompare(b));
+  for(const rel of paths) {
+    const key=linkKey(rel);
+    const base=path.posix.basename(key);
+    if(!keys.has(base)) keys.set(base,rel);
+    keys.set(key,rel);
+    for(const alias of documents.get(rel)?.canvas?.aliases??[]) {
+      const name=linkKey(alias);
+      if(!aliases.has(name)) aliases.set(name,rel);
     }
   }
 }
-export function publishLinkState(state: LinkState): void {
-  const next: LinkGraph = { outgoing: new Map(), keyToPath: new Map(), rawLinks: new Map(), tags: new Map() };
-  // Choose the shortest path, then lexical order, for colliding basenames.
-  const notes = [...state.notes].sort(([a], [b]) => b.split('/').length - a.split('/').length || b.localeCompare(a));
-  for (const [rel, note] of notes) {
-    next.keyToPath.set(path.basename(rel).replace(/\.(md|markdown)$/i, '').toLowerCase(), rel);
-    next.keyToPath.set(rel.replace(/\.(md|markdown)$/i, '').toLowerCase(), rel);
-    next.outgoing.set(rel, new Set(note.links.map(linkKey)));
-    next.rawLinks.set(rel, note.links); next.tags.set(rel, note.tags);
-  }
-  graph = next;
+
+export function applyPublishedLink(rel:string,note?:IndexedDocument):void {
+  const previous=documents.get(rel);
+  if(note) documents.set(rel,{links:note.links,tags:note.tags,canvas:note.canvas,autoTargets:note.autoTargets});
+  else documents.delete(rel);
+  if(!!previous!==!!note || JSON.stringify(previous?.canvas?.aliases)!==JSON.stringify(note?.canvas?.aliases)) rebuildKeys();
 }
 
-export async function buildLinkGraph(): Promise<void> {
-  const files = await listMarkdownFiles();
-  const outgoing = new Map<string, Set<string>>();
-  const keyToPath = new Map<string, string>();
-  const rawLinks = new Map<string, string[]>();
-  const tags = new Map<string, string[]>();
+export function publishLinkState(state:LinkState):void {
+  documents=new Map(state.notes);
+  rebuildKeys();
+}
 
-  for (const rel of files) {
-    const base = path.basename(rel).replace(/\.(md|markdown)$/i, '').toLowerCase();
-    keyToPath.set(base, rel);
-    keyToPath.set(rel.replace(/\.(md|markdown)$/i, '').toLowerCase(), rel);
-  }
-
-  for (const rel of files) {
+export async function buildLinkGraph():Promise<void> {
+  const notes:LinkState['notes']=[];
+  for(const rel of await listMarkdownFiles(true)) {
     try {
-      const note = parseNote(rel, await readFileText(rel));
-      outgoing.set(rel, new Set(note.links.map(linkKey)));
-      rawLinks.set(rel, note.links);
-      tags.set(rel, note.tags);
-    } catch {
-      outgoing.set(rel, new Set());
-      rawLinks.set(rel, []);
-      tags.set(rel, []);
+      const {links,tags,canvas,autoTargets}=indexDocument(rel,await readFileText(rel));
+      notes.push([rel,{links,tags,canvas,autoTargets}]);
     }
+    catch {notes.push([rel,{links:[],tags:[]}]);}
   }
-  graph = { outgoing, keyToPath, rawLinks, tags };
+  publishLinkState({notes});
 }
 
-const stripExt = (rel: string) => rel.replace(/\.(md|markdown)$/i, '').toLowerCase();
-
-/**
- * Incrementally update the link graph for a single markdown file. Far cheaper
- * than buildLinkGraph() (which re-reads every file in the vault) — used by the
- * fs watcher so an external edit doesn't reparse thousands of notes each time.
- */
-export async function updateLinkGraphForFile(rel: string, removed = false): Promise<void> {
-  // Files under a dot-dir (`.trash`, `.obsidian`, …) are not link targets — mirror
-  // listMarkdownFiles() so a note moved to `.trash` doesn't get re-added by the
-  // incremental watcher and shadow a real file with the same basename.
-  if (rel.split('/').some((seg) => seg.startsWith('.'))) return;
-  const base = path.basename(rel).replace(/\.(md|markdown)$/i, '').toLowerCase();
-  const relKey = stripExt(rel);
-
-  if (removed) {
-    graph.outgoing.delete(rel);
-    graph.rawLinks.delete(rel);
-    graph.tags.delete(rel);
-    // only drop key→path entries that still point at this file (basenames can collide)
-    if (graph.keyToPath.get(base) === rel) graph.keyToPath.delete(base);
-    if (graph.keyToPath.get(relKey) === rel) graph.keyToPath.delete(relKey);
-    return;
-  }
-
-  graph.keyToPath.set(base, rel);
-  graph.keyToPath.set(relKey, rel);
-  try {
-    const note = parseNote(rel, await readFileText(rel));
-    graph.outgoing.set(rel, new Set(note.links.map(linkKey)));
-    graph.rawLinks.set(rel, note.links);
-    graph.tags.set(rel, note.tags);
-  } catch {
-    graph.outgoing.set(rel, new Set());
-    graph.rawLinks.set(rel, []);
-    graph.tags.set(rel, []);
-  }
+export async function updateLinkGraphForFile(rel:string,removed=false):Promise<void> {
+  if(rel.split('/').some(seg=>seg.startsWith('.'))) return;
+  if(removed) return applyPublishedLink(rel);
+  try {applyPublishedLink(rel,indexDocument(rel,await readFileText(rel)));}
+  catch {applyPublishedLink(rel);}
 }
 
 /** Resolve a wikilink target key to a known graph key.
@@ -130,29 +69,74 @@ export async function updateLinkGraphForFile(rel: string, removed = false): Prom
  */
 function lookupLinkKey(target: string): string | undefined {
   const exact = linkKey(target);
-  if (graph.keyToPath.has(exact)) return exact;
+  if (keys.has(exact)) return exact;
   if (target.includes("/")) {
     const base = exact.split("/").pop();
-    if (base && graph.keyToPath.has(base)) return base;
+    if (base && keys.has(base)) return base;
   }
   return undefined;
 }
 
 export function resolveLink(target: string): string | undefined {
   const k = lookupLinkKey(target);
-  return k ? graph.keyToPath.get(k) : undefined;
+  return k ? keys.get(k) : aliases.get(linkKey(target));
+}
+
+export function resolveCanvasAlias(target:string) {
+  return aliases.get(linkKey(target.split('#')[0]));
+}
+
+function references(source:string) {
+  const entry=documents.get(source);
+  if(!entry) return [];
+  if(!entry.canvas) return entry.links.map(target=>({target,path:resolveLink(target),nodeId:undefined}));
+  return entry.canvas.references.map(ref=>{
+    const target=ref.kind==='canvas'?ref.target:ref.target.split('#')[0];
+    const resolved=ref.kind==='canvas' ? (documents.has(target)?target:undefined) :
+      resolveReference(ref.target,source,paths,ref.kind)??resolveCanvasAlias(target);
+    return {target:ref.target,path:resolved,nodeId:ref.nodeId};
+  });
+}
+
+export function outgoingFor(source:string) {
+  return references(source);
+}
+
+export function canvasEdgesFor(source:string) {
+  const targets=documents.get(source)?.autoTargets??[];
+  return targets.map(target=>resolveReference(target,source,paths,'wiki')??resolveCanvasAlias(target)).filter((v):v is string=>!!v);
 }
 
 /** Notes that link *to* the given vault-relative path. */
 export function backlinksFor(rel: string): string[] {
-  const targetKey = path.basename(rel).replace(/\.(md|markdown)$/i, '').toLowerCase();
-  const relKey = rel.replace(/\.(md|markdown)$/i, '').toLowerCase();
-  const out: string[] = [];
-  for (const [source, targets] of graph.outgoing) {
-    if (source === rel) continue;
-    if (targets.has(targetKey) || targets.has(relKey)) out.push(source);
+  return [...new Set(backlinkDetails(rel).map(item=>item.path))].sort();
+}
+
+export function backlinkDetails(rel:string) {
+  return backlinksForPaths([rel]).get(rel)??[];
+}
+
+export function backlinksForPaths(targets:string[]) {
+  const result=new Map<string,{path:string;nodeId?:string}[]>(targets.map(path=>[path,[]]));
+  const unresolved=new Map<string,string>();
+  for(const path of targets) {
+    if(!documents.has(path)) {
+      unresolved.set(linkKey(path),path);
+      unresolved.set(linkKey(path).split('/').pop()!,path);
+    }
   }
-  return out.sort();
+  for(const source of paths) {
+    const seen=new Set<string>();
+    for(const ref of references(source)) {
+      const target=ref.path??unresolved.get(linkKey(ref.target));
+      if(!target || target===source || !result.has(target)) continue;
+      const key=target+'\0'+(ref.nodeId??'');
+      if(seen.has(key)) continue;
+      seen.add(key);
+      result.get(target)!.push({path:source,nodeId:ref.nodeId});
+    }
+  }
+  return result;
 }
 
 /** node kinds drive client-side filtering (Tags / Attachments / Existing files only). */
@@ -198,19 +182,19 @@ export function graphData(): GraphData {
     edges.push({ source, target });
   };
 
-  for (const rel of graph.outgoing.keys()) {
+  for (const rel of documents.keys()) {
     addNode({
       id: rel,
-      label: path.basename(rel).replace(/\.(md|markdown)$/i, ''),
+      label: path.basename(rel).replace(/\.(md|markdown|canvas)$/i, ''),
       kind: 'note',
-      tags: graph.tags.get(rel) ?? [],
+      tags: documents.get(rel)?.tags ?? [],
     });
   }
 
-  for (const [source, targets] of graph.rawLinks) {
-    for (const target of targets) {
-      const k = lookupLinkKey(target);
-      const dest = k ? graph.keyToPath.get(k) : undefined;
+  for (const source of documents.keys()) {
+    for (const ref of references(source)) {
+      const target=ref.target.split('#')[0];
+      const dest=ref.path;
       if (dest) {
         addEdge(source, dest);
       } else if (ATTACHMENT_RE.test(target)) {

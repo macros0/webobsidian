@@ -71,7 +71,15 @@ export interface IndexStatus {
   persistenceError: boolean;
 }
 
+export interface CanvasLinks {
+  path:string;
+  incoming:{path:string;nodeId?:string}[];
+  outgoing:{target:string;path?:string;nodeId?:string}[];
+  autoTargets:string[];
+}
+
 export interface MatchContext {
+  nodeId?:string;
   text: string;
   ranges: [number, number][];
   pre: boolean;
@@ -322,8 +330,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ key, type }),
     }),
+  canvasLinks:async(paths:string[])=>{
+    const links:CanvasLinks[]=[];
+    for(let i=0;i<paths.length;i+=500) {
+      const result=await req<{links:CanvasLinks[]}>('/api/canvas-links',{
+        method:'POST',body:JSON.stringify({paths:paths.slice(i,i+500)}),
+      });
+      links.push(...result.links);
+    }
+    return {links};
+  },
   backlinks: (path: string) =>
-    req<{ backlinks: string[] }>(`/api/backlinks?path=${encodeURIComponent(path)}`),
+    req<{ backlinks: string[];references?:CanvasLinks["incoming"] }>(`/api/backlinks?path=${encodeURIComponent(path)}`),
   resolve: (target: string, from?: string,kind:'wiki'|'markdown'='wiki') =>
     req<{ path: string | null }>(`/api/resolve?target=${encodeURIComponent(target)}&kind=${kind}${from ? `&from=${encodeURIComponent(from)}` : ''}`),
   graph: () =>

@@ -27,7 +27,7 @@ id="$(printf '%s' "$record" | jq -r .record.id)"
 rpc() { curl -fsS "$base/mcp" -H "Authorization: Bearer $key" \
   -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' -d "$1"; }
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"docker-ci","version":"1"}}}' | jq -e '.result.serverInfo.name == "webobsidian"' >/dev/null
-rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -e '.result.tools | length == 10' >/dev/null
+rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq -e '.result.tools | length == 14' >/dev/null
 rpc '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tags","arguments":{}}}' | jq -e '.result.isError != true' >/dev/null
 rpc '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"write_note","arguments":{"path":"denied.md","content":"denied"}}}' | jq -e '.result.isError == true' >/dev/null
 curl -fsS -X DELETE "$base/api/keys/$id" -H "Cookie: $cookie" >/dev/null

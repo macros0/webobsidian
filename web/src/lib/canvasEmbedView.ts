@@ -1,7 +1,8 @@
-import {parseCanvas,nodesBBox,sideAnchor,autoSides,edgePath,PRESET_COLORS,type CanvasNode,type CanvasSide} from './canvas';
+import {projectGroups} from '../../../server/src/services/canvasGroups';
+import {outline,route,lineStyle} from '../../../server/src/services/canvasGeometry';
+import {parseCanvas,nodesBBox,PRESET_COLORS,type CanvasNode} from './canvas';
 
 const cleanups=new WeakMap<HTMLElement,()=>void>();
-const sides=new Set<CanvasSide>(['left','right','top','bottom']);
 const color=(value?:string)=>value&&PRESET_COLORS[value]||value&&/^#[\da-f]{6}$/i.test(value)&&value||'var(--text-muted)';
 const svgElement=<K extends keyof SVGElementTagNameMap>(name:K,attrs:Record<string,string|number>)=>{
   const el=document.createElementNS('http://www.w3.org/2000/svg',name);
@@ -12,28 +13,35 @@ const svgElement=<K extends keyof SVGElementTagNameMap>(name:K,attrs:Record<stri
 /** Native Canvas embeds are minimaps: geometry only, without card contents. */
 function minimap(raw:string):SVGSVGElement{
   const data=parseCanvas(raw);
-  const nodes=data.nodes.filter((n):n is CanvasNode=>!!n&&typeof n.id==='string'&&['x','y','width','height'].every(k=>Number.isFinite(n[k as keyof CanvasNode]))&&n.width>0&&n.height>0);
+  const valid=data.nodes.filter((n):n is CanvasNode=>!!n&&typeof n.id==='string'&&['x','y','width','height'].every(k=>Number.isFinite(n[k as keyof CanvasNode]))&&n.width>0&&n.height>0);
+  const {nodes,edges}=projectGroups(valid,data.edges);
   const bounds=nodesBBox(nodes)??{x:0,y:0,width:500,height:300};
   const pad=Math.max(bounds.width,bounds.height)*.05;
   const svg=svgElement('svg',{class:'canvas-minimap',viewBox:`${bounds.x-pad} ${bounds.y-pad} ${bounds.width+pad*2} ${bounds.height+pad*2}`,role:'img','aria-label':'Canvas preview'});
   const rect=(n:CanvasNode)=>{
-    const el=svgElement('rect',{x:n.x,y:n.y,width:n.width,height:n.height,rx:20,ry:20});
+    const form=outline(n);
+    if(form.border==='invisible') return;
+    const el=form.shape==='rectangle' ? svgElement('rect',{x:n.x,y:n.y,width:n.width,height:n.height,rx:20,ry:20})
+      : svgElement('path',{class:'canvas-minimap-shape',d:form.path,transform:`translate(${n.x} ${n.y})`});
+    if(form.dash) el.setAttribute('stroke-dasharray',form.dash);
     el.style.fill=color(n.color);el.style.stroke=color(n.color);svg.append(el);
   };
   nodes.filter(n=>n.type==='group').forEach(rect);
   const byId=new Map(nodes.map(n=>[n.id,n]));
-  for(const edge of data.edges){
+  for(const edge of edges){
     if(!edge)continue;
     const from=byId.get(edge.fromNode),to=byId.get(edge.toNode);if(!from||!to)continue;
-    const auto=autoSides(from,to),fromSide=edge.fromSide&&sides.has(edge.fromSide)?edge.fromSide:auto.from,toSide=edge.toSide&&sides.has(edge.toSide)?edge.toSide:auto.to;
-    const line=svgElement('path',{d:edgePath(sideAnchor(from,fromSide),fromSide,sideAnchor(to,toSide),toSide).d});
+    const line=svgElement('path',{d:route(edge,from,to,nodes).d});
+    const dash=lineStyle(edge).dash;
+    if(dash) line.setAttribute('stroke-dasharray',dash);
     line.style.stroke=color(edge.color);svg.append(line);
   }
   nodes.filter(n=>n.type!=='group').forEach(rect);
   return svg;
 }
 
-export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>Promise<string>,onOpen:()=>void,displayName?:string):HTMLElement{
+export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>Promise<string>,onOpen:()=>void,displayName?:string,
+  loadCard?:(signal:AbortSignal)=>Promise<HTMLElement>,missingMessage?:string):HTMLElement{
   const root=document.createElement('div');root.className='internal-embed canvas-embed';root.dataset.ready='false';
   const title=document.createElement('button');title.type='button';title.className='embed-title';title.disabled=true;
   title.setAttribute('aria-label','Open canvas');title.title='Open canvas';
@@ -43,13 +51,18 @@ export function createCanvasPreview(target:string,loadRaw:(signal:AbortSignal)=>
   title.onclick=e=>{e.preventDefault();e.stopPropagation();onOpen()};
   let destroyed=false;const abort=new AbortController();cleanups.set(root,()=>{destroyed=true;abort.abort()});
   void(async()=>{
+    if(loadCard){
+      const card=await loadCard(abort.signal);
+      if(destroyed)return;
+      root.append(card);title.disabled=false;root.dataset.ready='true';return;
+    }
     const raw=await loadRaw(abort.signal);if(destroyed)return;
     const svg=minimap(raw);
     svg.tabIndex=0;svg.setAttribute('aria-label','Open canvas preview');
     svg.onclick=e=>{e.preventDefault();e.stopPropagation();onOpen()};
     svg.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpen()}};
     root.append(svg);title.disabled=false;root.dataset.ready='true';
-  })().catch(()=>{if(!destroyed){const message=document.createElement('div');message.className='cm-embed-missing';message.textContent='Could not display canvas.';root.append(message);root.dataset.ready='error'}});
+  })().catch(()=>{if(!destroyed){const message=document.createElement('div');message.className='cm-embed-missing';message.textContent=missingMessage??'Could not display canvas.';root.append(message);root.dataset.ready='error'}});
   return root;
 }
 

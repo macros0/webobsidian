@@ -19,7 +19,11 @@ import {sharePageRouter} from './sharepage.js';
 let server:Server,base:string;
 beforeAll(async()=>{
  const readdir=fs.readdir.bind(fs);
- vi.spyOn(fs,'readdir').mockImplementation((async(...args:Parameters<typeof fs.readdir>)=>[...(await readdir(...args)).filter(f=>!String(f).startsWith('public-embeds-')),'public-embeds-test.js']) as typeof fs.readdir);
+ // The SSR fixture must also work in a clean checkout before Vite creates public/assets.
+ vi.spyOn(fs,'readdir').mockImplementation((async(...args:Parameters<typeof fs.readdir>)=>{
+  if(/[/\\]public[/\\]assets$/.test(String(args[0])))return ['public-embeds-test.js'];
+  return readdir(...args);
+ }) as typeof fs.readdir);
  const app=express();app.use((_req,res,next)=>{res.locals.cspNonce='test-nonce';next()});app.use('/share',sharePageRouter);
  server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
 });
@@ -32,6 +36,22 @@ it('adds a separate read-only module while retaining SSR PDF and Canvas fallback
  expect(html).toContain('--font-text-size:19px');
  expect(html).toContain('class="pdf-embed"');expect(html).toContain('class="canvas-embed"');
  expect(html).not.toContain('/api/files');
+});
+it('returns only the requested card from a separately accessible board',async()=>{
+ const previous=fixture.files.get('Folder/Host.md')!;
+ fixture.files.set('Folder/Host.md','![[Board.canvas#a]]');
+ const url=base+'/share/token/canvas-card?path=Board.canvas&node=a';
+ try{
+  expect((await fetch(url)).status).toBe(404);
+  expect((await fetch(base+'/share/token/canvas?path=Board.canvas')).status).toBe(404);
+  fixture.children=[{id:'board',path:'Folder/Board.canvas',enabled:true,createdAt:'fixture'}];
+  const response=await fetch(url);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({type:'text',content:'Public card'});
+  expect((await fetch(url.replace('node=a','node=b'))).status).toBe(404);
+  fixture.children[0].passwordHash='locked';
+  expect((await fetch(url)).status).toBe(404);
+ }finally{fixture.files.set('Folder/Host.md',previous);fixture.children=[];}
 });
 it('opens only a Canvas already authorized as an attachment of this share',async()=>{
  fixture.reads.length=0;

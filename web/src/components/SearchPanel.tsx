@@ -305,7 +305,7 @@ export default function SearchPanel() {
                       <div
                         key={i}
                         className={`rg-match ${moreContext ? 'expanded' : ''}`}
-                        onClick={() => openFile(h.path)}
+                        onClick={() => openFile(h.path,c.nodeId?{noteFragment:c.nodeId}:undefined)}
                       >
                         {highlight(c)}
                       </div>

@@ -2259,7 +2259,7 @@ function markdownEmbedWidget(image:MarkdownImage,state:EditorState,editing:boole
   let widget:WidgetType;
   if(!target.external&&(VIDEO_EXT_RE.test(file)||AUDIO_EXT_RE.test(file)))widget=new MediaWidget(src,alt,VIDEO_EXT_RE.test(file)?'video':'audio',w,h);
   else if(!target.external&&PDF_EXT_RE.test(file))widget=new PdfEmbedWidget(src,target.encodedPath,notePath,!state.readOnly,editing,readonly,'markdown');
-  else if(!target.external&&/\.canvas$/i.test(file))widget=new CanvasEmbedWidget(target.encodedPath,notePath,'markdown');
+  else if(!target.external&&/\.canvas$/i.test(file))widget=new CanvasEmbedWidget(target.encodedPath+target.fragment,notePath,'markdown');
   else if(!target.external&&!IMAGE_EXT_RE.test(file)){
     widget=isGenericFileEmbed(target.encodedPath)||/\.base$/i.test(file)?new WikilinkWidget(target.url,alt||file,true,undefined,'markdown'):new NoteEmbedWidget(target.url,'markdown');
   }else widget=new ImageWidget(src,alt,w,h,target.external?null:target.encodedPath,!state.readOnly,editing,'markdown');

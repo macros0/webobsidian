@@ -1,3 +1,4 @@
+import {canvasCardTargets,resolvePublicAttachment} from '../services/publicAttachments.js';
 // SSR page for public share links (FR-10): GET /share/:id returns a complete
 // HTML document — note content, <title>, meta description, Open Graph + Twitter
 // tags — so crawlers (Google, FB, Zalo…) index/preview it without running JS.
@@ -8,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asyncHandler } from '../middleware/error.js';
 import * as vault from '../services/vault.js';
-import { getActiveShare } from '../services/shares.js';
+import { getActiveShare,listShares } from '../services/shares.js';
 import { isUnlocked,resolveSharedFile,resolveSharedAttachments } from './shares.js';
 import { metaDescription, firstImage, escapeHtml } from '../services/renderhtml.js';
 import {renderPublicNoteHtml} from '../services/publicNoteRendering.js';
@@ -200,4 +201,30 @@ sharePageRouter.get('/:id/canvas',asyncHandler(async(req,res)=>{
   const title=target.split('/').pop()!.replace(/\.canvas$/i,'');
   const html=await renderPublicCanvasHtml(await vault.readFileText(target),target,share,child=>isUnlocked(req,child),resolveSharedAttachments);
   res.type('html').send(page({title,css,bare:true,shareId:share.id,baseFontSize:(await getVaultPreferences()).values.baseFontSize,noindex:true,body:`<div class="public-canvas-title">${escapeHtml(title)}</div>\n${html}\n${canvasViewerScript(res.locals.cspNonce)}\n${publicMarkdownScript(res.locals.cspNonce)}\n${await embedsScript(res.locals.cspNonce)}`}));
+}));
+
+// A node embed can only read the named card from an independently accessible board.
+sharePageRouter.get('/:id/canvas-card',asyncHandler(async(req,res)=>{
+  const missing=()=>res.status(404).json({error:'Canvas card unavailable'});
+  const parent=await getActiveShare(req.params.id);
+  if(!parent || !await isUnlocked(req,parent)) return missing();
+  const file=String(req.query.path??''),id=String(req.query.node??'');
+  if(!id || !/\.canvas$/i.test(file)) return missing();
+  const source=await vault.readFileText(parent.path);
+  const candidates=canvasCardTargets(source).filter(target=>target.id===id && target.path===file);
+  if(!candidates.length) return missing();
+  const target=await resolvePublicAttachment(file,parent.path);
+  if(!target) return missing();
+  const boards=(await listShares()).filter(share=>share.enabled && share.path===target);
+  let allowed=false;
+  for(const board of boards) if(await isUnlocked(req,board)) {allowed=true;break;}
+  if(!allowed) return missing();
+  let doc;
+  try {doc=JSON.parse(await vault.readFileText(target));} catch {return missing();}
+  const nodes=Array.isArray(doc?.nodes)?doc.nodes.filter((n:any)=>n?.id===id):[];
+  if(nodes.length!==1) return missing();
+  const node=nodes[0];
+  const value=node.type==='text'?node.text:node.type==='group'?node.label:node.type==='file'?node.file:node.type==='link'?node.url:undefined;
+  if(typeof value!=='string') return missing();
+  res.set('Cache-Control','private, no-store').json({type:node.type,content:value});
 }));

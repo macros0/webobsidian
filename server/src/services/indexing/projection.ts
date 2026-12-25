@@ -1,5 +1,5 @@
 import { QmdEngine, publishQmd, type QmdState } from '../search.js';
-import type { ParsedNote } from '../markdown.js';
+import type {IndexedDocument} from '../canvasIndex.js';
 import { publishLinkState, applyPublishedLink, type LinkState } from '../links.js';
 import { publishFilePaths, indexFile, unindexFile } from '../fileindex.js';
 import { isVisiblePath } from './inventory.js';
@@ -10,14 +10,14 @@ export interface ProjectionState { search: QmdState; links: LinkState; files: st
 export class IndexProjection {
   private static active?:IndexProjection;
   readonly search: QmdEngine;
-  private notes = new Map<string, { links: string[]; tags: string[] }>();
+  private notes = new Map<string, LinkState['notes'][number][1]>();
   private files = new Set<string>();
   constructor(search = new QmdEngine()) { this.search = search; this.search.markReady(); }
   get noteCount(): number { return this.search.documentCount; }
-  applyNote(rel: string, parsed: ParsedNote): void {
+  applyNote(rel: string, parsed: IndexedDocument): void {
     if (!isVisiblePath(rel)) return;
     this.search.applyParsed(rel, parsed);
-    this.notes.set(rel, { links: [...parsed.links], tags: [...parsed.tags] });
+    this.notes.set(rel, { links: [...parsed.links], tags: [...parsed.tags], canvas:parsed.canvas, autoTargets:parsed.autoTargets });
     this.files.add(rel);
     if(IndexProjection.active===this){applyPublishedLink(rel,parsed);indexFile(rel);}
   }
