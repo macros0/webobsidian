@@ -2858,6 +2858,18 @@ body.workplace-fullscreen-focus .workspace { position:fixed; inset:0; z-index:50
   max-height:70%;
   margin-inline:15%;
 }
+/* The diamond's narrow text area needs room for wrapped lines. Let the
+   centering spacers shrink before the card starts scrolling. */
+.canvas-shape-diamond.canvas-shaped > .canvas-text-body {
+  max-height:60%;
+}
+.canvas-shape-diamond .canvas-text-body > .markdown-preview {
+  line-height:1.35;
+}
+.canvas-shape-diamond .canvas-text-body > .markdown-preview::before,
+.canvas-shape-diamond .canvas-text-body > .markdown-preview::after {
+  min-height:0;
+}
 .canvas-shape-parallelogram > :not(.canvas-outline,.canvas-port,.canvas-node-grip,.canvas-handle,.canvas-edge-resize) {
   width:80%;
   margin-inline:auto;
