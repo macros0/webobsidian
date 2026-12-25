@@ -72,6 +72,20 @@ test('native null style defaults override legacy text alignment without losing u
   assert.equal(outline(data.nodes[0]).shape,'rectangle');
   assert.deepEqual(readCanvas(serializeCanvas(data)),data);
 });
+test('right-angle connections stay outside fixed ports facing away from their targets',()=>{
+  const source = {...node,y:300};
+  const target = {...node,x:480,styleAttributes:{}};
+  const square = {pathfindingMethod:'square'};
+  const edge = {fromSide:'left',toSide:'top',styleAttributes:square} as const;
+  const result = route(edge,source,target,[source,target]);
+  assert.equal(result.d,'M0 345 L-18 345 L-18 -18 L540 -18 L540 0');
+  assert.equal(result.mid.y,-18);
+  const reversed = route({...edge,fromSide:'top',toSide:'left'},target,source,[source,target]);
+  assert.equal(reversed.d,'M540 0 L540 -18 L-18 -18 L-18 345 L0 345');
+  const direct = route({...edge,fromSide:'right',toSide:'bottom'},source,target,[source,target]);
+  assert.equal(direct.d,'M120 345 L138 345 L540 345 L540 108 L540 90');
+});
+
 test('all shapes and markers have distinct geometry',()=>{
   assert.equal(new Set(shapes.map(shape=>JSON.stringify(outline({...node,styleAttributes:{shape}})))).size,8);
   assert.equal(new Set(arrows.map(arrow=>JSON.stringify(marker(arrow)))).size,9);

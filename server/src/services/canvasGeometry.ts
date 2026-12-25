@@ -146,7 +146,13 @@ function square(a:Point,b:Point,from:Side,to:Side) {
   const start=offset(a,from,18), end=offset(b,to,18);
   const horizontal=normal[from].x!==0;
   if (horizontal !== (normal[to].x!==0)) {
-    return [a,start,horizontal?{x:end.x,y:start.y}:{x:start.x,y:end.y},end,b];
+    // A single bend can double back through a card when a fixed port faces
+    // away from the other endpoint. Join the two outward stubs instead.
+    const outward = (port:Point,side:Side,other:Point) =>
+      (other.x-port.x)*normal[side].x + (other.y-port.y)*normal[side].y;
+    const reverse = outward(start,from,end)<0 || outward(end,to,start)<0;
+    const corner = horizontal !== reverse ? {x:end.x,y:start.y} : {x:start.x,y:end.y};
+    return [a,start,corner,end,b];
   }
   const axis=horizontal?'x':'y';
   const center=(start[axis]+end[axis])/2;
