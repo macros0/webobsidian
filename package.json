@@ -41,7 +41,7 @@
     "@electron/universal": "3.0.6",
     "glob@>=9": "14.0.6",
     "@hono/node-server": "2.1.6",
-    "hono": "4.13.16",
+    "hono": "4.13.26",
     "cross-spawn": "7.1.1",
     "hast-util-raw": "9.2.2",
     "parse5": "8.1.1",

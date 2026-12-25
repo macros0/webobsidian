@@ -9,7 +9,7 @@ const floors = {
   '@modelcontextprotocol/sdk': '1.32.0', 'body-parser': '1.20.9',
   browserslist: '4.29.5', electron: '42.11.16', 'extract-zip': null,
   multer: '2.5.0', vite: '6.4.6', zod: '4.6.6',
-  '@hono/node-server': '2.1.6', hono: '4.13.16', 'fast-uri': '3.1.9',
+  '@hono/node-server': '2.1.6', hono: '4.13.26', fflate: '0.8.3', 'fast-uri': '3.1.9',
   'ip-address': '10.7.4', qs: '6.16.1', esbuild: '0.25.0',
   katex: '0.18.2', mermaid: '12.2.0',
   minimatch: '11.0.10', '@electron/asar': '4.3.1', '@electron/universal': '3.0.6', glob: '7.2.3',
