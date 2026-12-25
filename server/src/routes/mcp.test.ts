@@ -55,7 +55,7 @@ describe('HTTP MCP', () => {
     const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { Authorization: 'Bearer valid' } } });
     await client.connect(transport);
     expect(transport.sessionId).toBeUndefined();
-    expect((await client.listTools()).tools).toHaveLength(10);
+    expect((await client.listTools()).tools).toHaveLength(14);
     const result = await client.callTool({ name: 'list_tags', arguments: {} });
     expect(result.isError).not.toBe(true);
     expect(JSON.stringify(result)).toContain('fixture');

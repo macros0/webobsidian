@@ -7,7 +7,9 @@
  * "Adopted from other forks".
  */
 import { AgentApiError } from './errors.js';
-import type { NoteListOptions, NoteRead } from './types.js';
+import type {
+  AttachmentEdit, AttachmentInfo, AttachmentListOptions, AttachmentRead, AttachmentWrite, NoteListOptions, NoteRead,
+} from './types.js';
 
 /** Vault-relative note path -> URL path segment, preserving `/` (matches the server's `/notes/*`). */
 export function encodeNotePath(path: string): string {
@@ -45,6 +47,39 @@ export function createAgentApiClient(options: { baseUrl: string; apiKey: string 
   }
 
   return {
+    listAttachments: (opts: AttachmentListOptions = {}) => {
+      const qs = new URLSearchParams();
+      for (const [key, value] of Object.entries(opts)) {
+        if (value !== undefined) qs.set(key, String(value));
+      }
+      return request<{ total: number; offset: number; limit: number; attachments: string[] }>(
+        'GET', `/attachments?${qs}`,
+      );
+    },
+
+    readAttachment: (path: string) =>
+      request<AttachmentRead>('GET', `/attachment?path=${encodeURIComponent(path)}`),
+
+    writeAttachment: (path: string, input: AttachmentWrite) =>
+      request<AttachmentInfo & { ok: true; relativePath?: string }>(
+        'PUT', `/attachment?path=${encodeURIComponent(path)}`, {
+          content: input.content,
+          encoding: input.encoding,
+          base_version: input.baseVersion,
+          source_path: input.sourcePath,
+        },
+      ),
+
+    editAttachment: (path: string, input: AttachmentEdit) =>
+      request<AttachmentInfo & { ok: true; replaced: number }>(
+        'PATCH', `/attachment?path=${encodeURIComponent(path)}`, {
+          find: input.find,
+          replace: input.replace,
+          replace_all: input.replaceAll,
+          base_version: input.baseVersion,
+        },
+      ),
+
     listNotes: (opts: NoteListOptions = {}) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(opts)) {

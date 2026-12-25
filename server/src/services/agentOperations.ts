@@ -1,5 +1,6 @@
 import type { AgentApi, NoteListOptions } from '@webobsidian/mcp-server/types';
-import { AgentApiError } from '@webobsidian/mcp-server/errors';
+import { reject } from './agentErrors.js';
+import { attachmentOperations } from './agentAttachments.js';
 import * as vault from './vault.js';
 import { indexing } from './indexing/coordinator.js';
 import { qmd, searchVault } from './search.js';
@@ -9,17 +10,7 @@ import { applyEdit } from './noteedit.js';
 import { contentVersion, checkVersion } from './noteversion.js';
 import { grepNote } from './notegrep.js';
 
-/** Keeps the pre-existing REST status/body while sharing operations with MCP. */
-export class AgentOperationError extends AgentApiError {
-  constructor(status: number, public readonly body: Record<string, unknown>) {
-    const detail = typeof body.currentVersion === 'string' ? ` (current version ${body.currentVersion || '"" (note does not exist)'})`
-      : typeof body.count === 'number' ? ` (occurrences: ${body.count})` : '';
-    super(status, String(body.error) + detail);
-  }
-}
-function reject(status: number, error: string, extra: Record<string, unknown> = {}): never {
-  throw new AgentOperationError(status, { error, ...extra });
-}
+export { AgentOperationError } from './agentErrors.js';
 async function reindex(rel: string, removed = false) {
   if (indexing.isStarted) {
     indexing.notify({ root: await vault.getVaultRoot(), paths: [rel], source: 'agent' });
@@ -32,6 +23,7 @@ async function reindex(rel: string, removed = false) {
 
 /** Shared implementation: all writes still pass through the vault mutation queue. */
 export const agentOperations = {
+  ...attachmentOperations,
   async listNotes(opts: NoteListOptions = {}) {
     const sort = opts.sort === 'name' || opts.sort === 'created' ? opts.sort : 'modified';
     const order = opts.order === 'asc' || opts.order === 'desc' ? opts.order : sort === 'name' ? 'asc' : 'desc';

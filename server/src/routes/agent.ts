@@ -17,6 +17,34 @@ async function respond(res: Response, operation: () => Promise<unknown>) {
 // Express already decodes wildcard parameters; a second decode corrupts literal percent signs.
 const notePath = (req: Request) => String((req.params as any)[0]);
 agentRouter.get('/health', (_req, res) => res.json({ ok: true, service: 'webobsidian-agent-api', version: 'v1' }));
+agentRouter.get('/attachments', requireApiKey('read'), asyncHandler(async (req, res) => {
+  await respond(res, () => api.listAttachments({
+    folder: String(req.query.folder ?? ''),
+    query: String(req.query.query ?? ''),
+    offset: Number(req.query.offset ?? 0),
+    limit: Number(req.query.limit ?? 100),
+  }));
+}));
+agentRouter.get('/attachment', requireApiKey('read'), asyncHandler(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  await respond(res, () => api.readAttachment(String(req.query.path ?? '')));
+}));
+agentRouter.put('/attachment', requireApiKey('write'), asyncHandler(async (req, res) => {
+  await respond(res, () => api.writeAttachment(String(req.query.path ?? ''), {
+    content: req.body?.content,
+    encoding: req.body?.encoding,
+    baseVersion: req.body?.base_version,
+    sourcePath: req.body?.source_path,
+  }));
+}));
+agentRouter.patch('/attachment', requireApiKey('write'), asyncHandler(async (req, res) => {
+  await respond(res, () => api.editAttachment(String(req.query.path ?? ''), {
+    find: req.body?.find,
+    replace: req.body?.replace,
+    replaceAll: req.body?.replace_all,
+    baseVersion: req.body?.base_version,
+  }));
+}));
 agentRouter.get('/notes', requireApiKey('read'), asyncHandler(async (req, res) => {
   await respond(res, () => api.listNotes({
     sort: req.query.sort as 'name' | 'created' | 'modified', order: req.query.order as 'asc' | 'desc',

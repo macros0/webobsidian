@@ -119,6 +119,10 @@ test('MCP server exposes the vault as tools over stdio', { skip: !BASE || !KEY }
     'search_notes',
     'get_backlinks',
     'list_tags',
+    'list_attachments',
+    'read_attachment',
+    'write_attachment',
+    'edit_attachment',
   ]) {
     assert.ok(names.includes(expected), `tool ${expected} missing (got ${names.join(', ')})`);
   }

@@ -4,6 +4,7 @@ import type { Scope } from './apikeys.js';
 import { agentOperations } from './agentOperations.js';
 
 const requiredScopes: Record<keyof AgentApi, Scope> = {
+  listAttachments: 'read', readAttachment: 'read', writeAttachment: 'write', editAttachment: 'write',
   listNotes: 'read', readNote: 'read', grepNote: 'read', backlinks: 'read', tags: 'read',
   search: 'search', writeNote: 'write', appendNote: 'write', editNote: 'write', deleteNote: 'write',
 };

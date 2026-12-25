@@ -42,6 +42,9 @@ it('retains strict PUT versions without changing legacy edit and append behavior
 it('enforces every scope before a filesystem mutation', async () => {
   const { createScopedAgentApi } = await import('./mcpAgentApi.js');
   const reader = createScopedAgentApi(['read', 'search']);
+  await expect(reader.writeAttachment('file.txt', { content: 'bad', encoding: 'utf8', baseVersion: '' })).rejects.toMatchObject({ status: 403 });
+  await expect(createScopedAgentApi(['write']).readAttachment('file.txt')).rejects.toMatchObject({ status: 403 });
+  await expect(createScopedAgentApi(['search']).listAttachments()).rejects.toMatchObject({ status: 403 });
   for (const operation of [() => reader.writeNote('denied.md', 'bad'), () => reader.appendNote('denied.md', 'bad'), () => reader.editNote('denied.md', 'a', 'b'), () => reader.deleteNote('denied.md')]) {
     await expect(operation()).rejects.toMatchObject({ status: 403 });
   }
@@ -50,6 +53,33 @@ it('enforces every scope before a filesystem mutation', async () => {
   await expect(createScopedAgentApi(['write']).readNote('anything.md')).rejects.toMatchObject({ status: 403 });
   await expect(createScopedAgentApi(['read']).search('query')).rejects.toMatchObject({ status: 403 });
   expect(await reader.tags()).toEqual({ tags: [] });
+});
+
+it('rejects invalid attachment paths and payloads before creating any file', async () => {
+  const { agentOperations: api } = await import('./agentOperations.js');
+  const input = { encoding: 'base64' as const, content: 'AA==', baseVersion: '' };
+  for (const rel of ['../file', 'dir/../file', 'C:/file', '/file', '.obsidian/app.json', '.trash/file', 'note.MD', 'board.canvas']) {
+    await expect(api.writeAttachment(rel, input)).rejects.toMatchObject({ status: 400 });
+  }
+  await expect(api.writeAttachment('file.bin', { ...input, content: 'AA==!' })).rejects.toMatchObject({ status: 400 });
+  await expect(api.writeAttachment('file.bin', { ...input, baseVersion: undefined! })).rejects.toMatchObject({ status: 400 });
+  await expect(api.writeAttachment('file.bin', { ...input, encoding: 'utf8', content: 'a'.repeat(10 * 1024 * 1024 + 1) }))
+    .rejects.toMatchObject({ status: 413 });
+  expect(await fs.readdir(settings.vault.path)).toEqual([]);
+});
+
+it('preserves attachment bytes on collisions, binary edits and oversized replacements', async () => {
+  const { agentOperations: api } = await import('./agentOperations.js');
+  const input = { encoding: 'base64' as const, content: 'AA==', baseVersion: '' };
+  const { version } = await api.writeAttachment('file.bin', input);
+  await expect(api.writeAttachment('file.bin', input)).rejects.toMatchObject({ status: 409 });
+  await expect(api.editAttachment('file.bin', { find: 'a', replace: 'b', baseVersion: version })).rejects.toMatchObject({ status: 415 });
+  expect((await api.readAttachment('file.bin')).content).toBe('AA==');
+  const text = await api.writeAttachment('file.txt', { ...input, content: 'aaa', encoding: 'utf8' });
+  await expect(api.editAttachment('file.txt', {
+    find: 'a', replace: 'b'.repeat(4 * 1024 * 1024), replaceAll: true, baseVersion: text.version,
+  })).rejects.toMatchObject({ status: 413 });
+  expect((await api.readAttachment('file.txt')).content).toBe('aaa');
 });
 
 it('preserves path errors but hides unexpected exception details from remote clients', async () => {

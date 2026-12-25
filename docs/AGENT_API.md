@@ -26,6 +26,37 @@ All `{path}` values are vault-relative (URL-encode slashes are fine, e.g. `Notes
 | GET | `/api/v1/backlinks?path=` | read | Notes linking to a path |
 | GET | `/api/v1/tags` | read | All tags with counts |
 | GET | `/api/v1/tasks?folder=&status=&priority=&owner=&q=` | read | `type: task` notes (Kanban board state), normalised and filterable |
+| GET | `/api/v1/attachments?query=&folder=&offset=&limit=` | read | Find attachments by filename |
+| GET | `/api/v1/attachment?path=` | read | Read attachment bytes and version |
+| PUT | `/api/v1/attachment?path=` | write | Create or replace a file with version checking |
+| PATCH | `/api/v1/attachment?path=` | write | Literal find/replace in a UTF-8 file |
+
+## Attachments
+
+The attachment API covers visible files anywhere in the vault except Markdown and Canvas.
+Use exact vault-relative paths with forward slashes. URL-encode the `path` query parameter once.
+The list endpoint returns `attachments` (paths), `total`, `offset` and `limit` (default 100, max 500).
+It matches a case-insensitive substring of the filename under the optional folder. The index
+can lag briefly after a write. Use the returned path for immediate reads.
+
+GET returns `path`, `size` in bytes, `mimeType`, `version`, `encoding` and `content`. The
+encoding is `utf8` for text or `base64` for binary data. PUT accepts the same content and
+encoding. Both PUT and PATCH require `base_version`. Use the empty string to create a new
+file with PUT. To replace or edit an existing file, pass its version from GET. A stale version
+returns `409 version_conflict`. Use `source_path` on a new PUT with just a filename in `path`
+to use the note's configured attachment directory. The response includes the resulting path
+and a URL-encoded `relativePath` for a Markdown link.
+
+```bash
+BASE=http://localhost:8787/api/v1
+curl -H "X-API-Key: $KEY" -H 'Content-Type: application/json' -X PUT \
+  -d '{"encoding":"utf8","content":"status,pending\n","base_version":"","source_path":"Notes/Project.md"}' \
+  "$BASE/attachment?path=status.csv"
+```
+
+PATCH accepts `find`, `replace`, `base_version` and optional `replace_all`. An ambiguous match
+returns `409 find_ambiguous` unless `replace_all` is true. Binary edits return `415`. The limit
+is 10 MiB per file before base64 encoding. Oversized files return `413`.
 
 ## Reading and editing without clobbering
 

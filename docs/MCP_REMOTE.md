@@ -1,6 +1,6 @@
 # Remote MCP and Perplexity
 
-WebObsidian supports two independent ways to expose the same ten tools:
+WebObsidian exposes the same 14 vault tools through both transports:
 
 | Connection | Address / command | Credentials |
 |---|---|---|
@@ -9,6 +9,10 @@ WebObsidian supports two independent ways to expose the same ten tools:
 
 The local command and its existing configuration remain valid. `/api/v1` is REST, not an MCP URL.
 The HTTP endpoint is disabled by default. OAuth and legacy HTTP+SSE are not implemented.
+
+Both transports support `list_attachments`, `read_attachment`, `write_attachment` and
+`edit_attachment`. The two additional local file transfer tools require an explicitly configured
+stdio directory. See the [attachment workflow](../mcp-server/README.md#working-with-attachments).
 
 ## Enable remote access
 
@@ -88,7 +92,7 @@ see [indexing and freshness](INDEXING.md).
 - 429: shared per-key rate limit across REST and MCP, including protocol handshake requests.
 - 409 tool error: reread the note and resolve the version conflict; do not blindly retry writes.
 
-MCP does not alter the meaning of write permissions: write includes deletion to the configured vault trash. Tools/list advertises all ten tools; enforcement happens on each operation. A key is checked again on every request. Revocation does not undo a write already in progress.
+MCP does not alter the meaning of write permissions: write includes deletion to the configured vault trash. Tools/list advertises all 14 HTTP tools; enforcement happens on each operation. A key is checked again on every request. Revocation does not undo a write already in progress.
 
 Disable WEBOBSIDIAN_MCP_ENABLED and restart to remove remote access. The endpoint then returns 404; local stdio and REST remain available. No vault/settings migration is required. Roll back an image using the same volumes.
 

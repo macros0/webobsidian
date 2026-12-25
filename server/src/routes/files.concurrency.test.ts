@@ -57,6 +57,33 @@ it.each([
   }
 });
 
+it('uses the current vault attachment folder for each editor upload', async () => {
+  const configDir = path.join(settings.vault.path, '.obsidian');
+  await fs.mkdir(configDir, { recursive: true });
+  const sourcePath = 'Проект/Раздел/Статья.md';
+  const cases = [
+    ['/', ''],
+    ['Вложения', 'Вложения/'],
+    ['./Файлы', 'Проект/Раздел/Файлы/'],
+    ['./', 'Проект/Раздел/'],
+    ['.', 'Проект/Раздел/'],
+  ];
+  for (const [index, [attachmentFolderPath, folder]] of cases.entries()) {
+    await fs.writeFile(path.join(configDir, 'app.json'), JSON.stringify({ attachmentFolderPath }));
+    const filename = `Документ-${index}.docx`;
+    const form = new FormData();
+    form.append('sourcePath', sourcePath);
+    form.append('file', new Blob(['attachment']), filename);
+    const response = await fetch(base + '/api/files/upload', { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    const target = folder + filename;
+    expect(result.path).toBe(target);
+    expect(decodeURIComponent(result.relativePath)).toBe(path.posix.relative('Проект/Раздел', target));
+    expect(await fs.readFile(path.join(settings.vault.path, target), 'utf8')).toBe('attachment');
+  }
+});
+
 it('serializes mixed browser/agent CAS requests and create-only writes', async () => {
   const responses = await Promise.all([
     write('/api/files/content', {path:'race.md',content:'browser',baseVersion:''}),

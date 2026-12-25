@@ -1,5 +1,5 @@
 import {getAttachmentFolderSetting} from './vaultPreferences.js';
-import { promises as fs } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -93,7 +93,7 @@ export async function getVaultRoot(): Promise<string> {
 }
 
 /** Resolve a vault-relative path to an absolute one, refusing traversal. */
-export async function resolveInVault(relPath: string): Promise<string> {
+export async function resolveInVault(relPath: string, validateTarget?: (relativeTarget: string) => void): Promise<string> {
   const root = await getVaultRoot();
   const clean = relPath.replace(/^[/\\]+/, '');
   const abs = path.resolve(root, clean);
@@ -109,24 +109,25 @@ export async function resolveInVault(relPath: string): Promise<string> {
   // Symlink guard: a symlink *inside* the vault could point outside it, which the
   // string-prefix check above can't catch. Resolve the real path of the deepest
   // existing ancestor and confirm it still lives under the vault root.
-  await assertRealpathInVault(abs, await getAllowedRoots());
+  const target = await assertRealpathInVault(abs, await getAllowedRoots());
+  if (target !== undefined) validateTarget?.(target);
   return abs;
 }
 
-async function assertRealpathInVault(abs: string, roots: string[]): Promise<void> {
+async function assertRealpathInVault(abs: string, roots: string[]): Promise<string | undefined> {
   const realRoots = await Promise.all(roots.map((r) => fs.realpath(r).catch(() => r)));
   let probe = abs;
   for (;;) {
     try {
       const real = await fs.realpath(probe);
-      const inside = realRoots.some((rr) => isWithin(rr, real));
-      if (!inside) {
+      const containingRoot = realRoots.find((rr) => isWithin(rr, real));
+      if (!containingRoot) {
         throw Object.assign(new Error('Path escapes vault'), { status: 400 });
       }
       if (realRoots.some((rr) => isWithin(rr, real) && path.relative(rr, real).split(path.sep).some(isGitSegment))) {
         throw Object.assign(new Error('Path not allowed'), { status: 400 });
       }
-      return; // deepest existing ancestor is inside an allowed root; the rest is new
+      return toRel(containingRoot, path.join(real, path.relative(probe, abs)));
     } catch (e: any) {
       if (e?.status === 400) throw e; // our own escape error — propagate
       const parent = path.dirname(probe);
@@ -232,14 +233,30 @@ export async function readFileText(rel: string): Promise<string> {
 
 /** Refuse oversized note embeds before allocation; cap reads if the file grows. */
 export async function readFileTextBounded(rel:string,maxBytes:number):Promise<string|null>{
-  if(!Number.isSafeInteger(maxBytes)||maxBytes<0)throw new RangeError('Invalid text read limit');
-  const handle=await fs.open(await resolveInVault(rel),'r');
-  try{
-    const stat=await handle.stat();if(!stat.isFile()||stat.size>maxBytes)return null;
-    const buffer=Buffer.alloc(maxBytes+1);let length=0;
-    while(length<buffer.length){const {bytesRead}=await handle.read(buffer,length,buffer.length-length,null);if(!bytesRead)break;length+=bytesRead}
-    return length>maxBytes?null:buffer.toString('utf8',0,length);
-  }finally{await handle.close()}
+  const bytes = await readBufferAt(await resolveInVault(rel), maxBytes);
+  return bytes?.toString('utf8') ?? null;
+}
+
+/** Read the already validated path, including a byte to detect growth during the read. */
+export async function readBufferAt(abs: string, maxBytes: number): Promise<Buffer | null> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('Invalid read limit');
+  const handle = await fs.open(abs, 'r');
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > maxBytes) return null;
+    const buffer = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > maxBytes) return null;
+    if (length !== stat.size) throw Object.assign(new Error('File changed during read'), { status: 409 });
+    return buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function readFileBuffer(rel: string): Promise<Buffer> {
@@ -250,11 +267,11 @@ export async function readFileBuffer(rel: string): Promise<Buffer> {
 export async function writeFileText(rel: string, content: string): Promise<void> {
   await withVaultMutation(async () => {
     const abs = await resolveInVault(rel);
-    await writeTextAt(abs, content);
+    await writeFileAtomically(abs, content);
   });
 }
 
-async function writeTextAt(abs: string, content: string): Promise<void> {
+async function writeFileAtomically(abs: string, content: string | Buffer, createOnly = false): Promise<void> {
   // Preserve an existing file symlink: update its allowed target, not the link.
   abs = await fs.realpath(abs).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
@@ -267,10 +284,18 @@ async function writeTextAt(abs: string, content: string): Promise<void> {
   try {
     handle = await fs.open(tmp, 'wx');
     created = true;
-    await handle.writeFile(content, 'utf8');
+    await handle.writeFile(content);
     await handle.close();
     handle = undefined;
-    await fs.rename(tmp, abs);
+    if (createOnly) {
+      // Some Windows sandboxes and network filesystems disallow hard links.
+      await fs.link(tmp, abs).catch((error: NodeJS.ErrnoException) => {
+        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code ?? '')) throw error;
+        return fs.copyFile(tmp, abs, constants.COPYFILE_EXCL);
+      });
+    } else {
+      await fs.rename(tmp, abs);
+    }
   } finally {
     if (handle) await handle.close().catch(() => {});
     if (created) await fs.unlink(tmp).catch((error: NodeJS.ErrnoException) => {
@@ -290,7 +315,7 @@ export async function mutateFileText<T>(
       return null;
     });
     const change = update(current);
-    await writeTextAt(abs, change.content);
+    await writeFileAtomically(abs, change.content);
     return { ...change, version: contentVersion(change.content) };
   });
 }
@@ -300,6 +325,14 @@ export async function writeFileBuffer(rel: string, buf: Buffer): Promise<void> {
     const abs = await resolveInVault(rel);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, buf);
+  });
+}
+
+export async function writeAttachmentBytes(rel: string, buf: Buffer, createOnly: boolean): Promise<void> {
+  return withVaultMutation(async () => {
+    const abs = await resolveInVault(rel);
+    await writeFileAtomically(abs, buf, createOnly);
+    invalidateStat(rel);
   });
 }
 
