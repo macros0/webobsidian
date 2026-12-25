@@ -18,7 +18,7 @@ import CanvasView from './src/components/CanvasView';import {useStore} from './s
 const wait=()=>new Promise(r=>setTimeout(r,100));const check=(v,m)=>{if(!v)throw Error(m)};
 const nodes=[{id:'outer',type:'group',label:'Outer',x:0,y:0,width:700,height:700},{id:'inner',type:'group',label:'Inner',x:100,y:120,width:450,height:480},{id:'text',type:'text',text:'Editable card',x:140,y:200,width:300,height:100},{id:'file',type:'file',file:'linked.md',x:140,y:370,width:300,height:120}];
 const metadata={version:'1.0-1.0',startNode:'text',frontmatter:{tags:['тест']}};
- const original=JSON.stringify({metadata,custom:{key:42},nodes,edges:[{id:'e',fromNode:'text',toNode:'file',fromSide:'bottom',toSide:'top',label:'Editable link',styleAttributes:{custom:1}}]});let opened=[];let saves=0;
+ const original=JSON.stringify({metadata,custom:{key:42},nodes,edges:[{id:'e',fromNode:'text',toNode:'file',fromSide:'bottom',toSide:'top',label:'Editable link with a long description and a reference '+ 'x'.repeat(50),styleAttributes:{custom:1}}]});let opened=[];let saves=0;
 api.draftScope=async()=>({scopeId:'fixture'});api.read=async()=>({content:'# Linked note',version:'v1'});useStore.setState({activePath:'fixture.canvas',content:original,dirty:false,save:async()=>{saves++;}});
 window.run=async()=>{
  check(innerWidth===1440&&innerHeight===1000,'explicit canvas test viewport');
@@ -34,6 +34,8 @@ window.run=async()=>{
  const drag=async(el,extra={})=>{const p=el.getBoundingClientRect();pointer(el,'pointerdown',p.x+8,p.y+8,extra);pointer(vp,'pointermove',p.x+88,p.y+38,extra);await wait();pointer(vp,'pointerup',p.x+88,p.y+38,extra);await wait();};
  const input=async(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));await wait();};
  const groups=host.querySelectorAll('.canvas-group');
+ const label=select('.canvas-edge-label');
+ check(label.scrollWidth<=label.clientWidth+1 && label.clientHeight>32,'long edge labels wrap without truncation');
  await drag(groups[0]);const moved=get();
  const delta=moved.nodes[0].x;
  check(delta!==0 && moved.nodes[1].x===100+delta && moved.nodes[2].x===140+delta,'group moves nested nodes once');
@@ -102,6 +104,17 @@ window.run=async()=>{
  check(get().nodes.at(-1).file==='Other.md','linked note added');
  await command('syncEdges');await command('syncEdges');
  check(get().edges.length===2&&get().edges[0].id==='e'&&get().edges[1].id.startsWith('afe'),'auto links preserve manual connection');
+ const wide=get();wide.nodes.push({...nodes[2],id:'distant',x:20000});
+ useStore.setState({content:JSON.stringify(wide),dirty:false});await wait();
+ host.style.width='390px';await wait();
+ await command('fit');
+ const viewport=vp.getBoundingClientRect();
+ check([...host.querySelectorAll('.canvas-node')].every(card=>{
+   const r=card.getBoundingClientRect();return r.left>=viewport.left && r.right<=viewport.right;
+ }),'fit includes distant cards on a wide board');
+ const scale=()=>Number(select('.canvas-zoom-pct').textContent.replace('%',''));
+ const before=scale();await click('Zoom in');
+ check(before<5 && scale()<=before+1,'zoom from fit does not jump to the manual limit');
  root.unmount();host.remove();return true;
 };
 `},bundle:true,format:'iife',platform:'browser',loader:{'.woff2':'file','.woff':'file','.ttf':'file'},define:{'import.meta.env.DEV':'false'},outfile:join(dir,'fixture.js'),logLevel:'silent'});

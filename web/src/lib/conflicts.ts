@@ -13,7 +13,7 @@ export interface ConflictSession {
     recovery: DraftRecord;
 }
 export function validateConflictResult(path: string, content: string) {
-    if (/\.canvas$/i.test(path)) readCanvas(content);
+    if (/\.canvas$/i.test(path)) readCanvas(content,{recoverEntries:true});
 }
 export function canDiff(content: string) { return new TextEncoder().encode(content).length <= 1024 * 1024 && content.split('\n').length <= 20000; }
 export async function loadConflict(source: DraftRecord): Promise<ConflictSession> {

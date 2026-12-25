@@ -1,6 +1,6 @@
 // The web editor, minimaps and public shares use the same SVG geometry.
 import {projectGroups} from "./canvasGroups.js";
-import {alignment, arrows, lineStyle, marker, outline, route} from './canvasGeometry.js';
+import {alignment, arrows, canvasImage as IMG_RE, imageSizeFallback, lineStyle, marker, outline, route} from './canvasGeometry.js';
 import { renderNoteHtml, escapeHtml } from './renderhtml.js';
 import * as vault from './vault.js';
 import {canvasAttachmentReferences} from './publicAttachments.js';
@@ -41,7 +41,6 @@ interface CEdge {
 const PRESET: Record<string, string> = {
   '1': '#fb464c', '2': '#e9973f', '3': '#e0de71', '4': '#44cf6e', '5': '#53dfdd', '6': '#a882ff',
 };
-const IMG_RE = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 const MD_RE = /\.(md|markdown)$/i;
 
 function resolveColor(c?: string): string | null {
@@ -132,6 +131,7 @@ export async function renderCanvasHtml(raw: string, fileUrl: (p: string) => stri
     y: num(n.y),
     width: num(n.width),
     height: num(n.height),
+    ...imageSizeFallback(n),
   }));
   const {nodes,edges}=projectGroups(allNodes,Array.isArray(data.edges) ? data.edges.filter(Boolean) : []);
   const bb = bbox(nodes);

@@ -55,7 +55,7 @@ export async function loadPortals(root:string,nodes:CanvasNode[],read:(file:stri
     try {
       let pending=files.get(key);
       if(!pending){
-        pending=read(file).then(raw=>readCanvas(raw));
+        pending=read(file).then(raw=>readCanvas(raw,{recoverEntries:true}));
         files.set(key,pending);
       }
       const data=await pending;

@@ -2292,6 +2292,7 @@ button.task-due:hover .task-due-caret { opacity: 1; }
 .canvas-file-head .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-file-img { flex: 1; display: flex; overflow: hidden; }
 .canvas-file-img img { width: 100%; height: 100%; object-fit: contain; }
+.canvas-file-img .canvas-loading { overflow: auto; overflow-wrap: anywhere; }
 .canvas-file-generic { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; color: var(--text-muted); }
 .canvas-loading { color: var(--text-faint); font-size: 13px; }
 
@@ -2372,7 +2373,7 @@ button.task-due:hover .task-due-caret { opacity: 1; }
   display: inline-block; max-width: 180px;
   background: var(--background-primary); border: 0;
   border-radius: var(--radius-s); padding: 1px 6px; font-size: 13px; color: var(--text-normal);
-  text-align: center; pointer-events: auto; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: center; pointer-events: auto; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.35;
 }
 .canvas-edge-input {
   width: 160px; box-sizing: border-box; font-size: 13px; text-align: center;
@@ -2935,6 +2936,16 @@ body.workplace-fullscreen-focus .workspace { position:fixed; inset:0; z-index:50
 .canvas-collapsed { background:color-mix(in srgb,var(--c) 12%,var(--background-primary)); }
 .canvas-focus .canvas-node:not(.selected),
 .canvas-focus .canvas-edges > g:not(.canvas-connected) { opacity:.28; filter:blur(2px); }
+.canvas-skipped {
+  position:absolute; top:12px; left:12px; z-index:19;
+  max-width:min(360px,calc(100% - 24px)); padding:8px 12px;
+  background:var(--background-primary); color:var(--text-normal);
+  border:1px solid var(--text-warning); border-radius:var(--radius-m);
+  font-size:var(--font-ui-small,14px);
+}
+.canvas-view:has(.canvas-skipped) .canvas-modes { top:80px; }
+.canvas-view:has(.canvas-search) .canvas-skipped { top:64px; }
+.canvas-view:has(.canvas-skipped):has(.canvas-search) .canvas-modes { top:132px; }
 .canvas-modes { top:12px; right:12px; }
 .canvas-modes button[aria-pressed=true] { color:var(--interactive-accent); background:var(--background-modifier-hover); }
 .canvas-search {

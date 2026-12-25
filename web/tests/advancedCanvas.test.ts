@@ -12,6 +12,36 @@ test('preserves extensions and missing optional arrays',()=>{
     assert.deepEqual(JSON.parse(serializeCanvas({...parseCanvas(JSON.stringify(input))})),input);
   }
 });
+test('zero-sized images render at the default size and retain their stored dimensions until resized',()=>{
+  const image = {id:'image', type:'file', file:'photo.PNG', x:40, y:20, width:0, height:0};
+  const data = readCanvas(JSON.stringify({nodes:[node,image]}));
+  const card = data.nodes[1];
+  assert.deepEqual([card.width,card.height],[300,200]);
+  data.nodes[0] = {...node,text:'Updated'};
+  data.nodes[1] = {...card,x:80};
+  assert.deepEqual(JSON.parse(serializeCanvas(data)).nodes[1],{...image,x:80});
+  data.nodes.push({...card,id:'copy'});
+  data.nodes[1] = {...card,width:400};
+  const saved = JSON.parse(serializeCanvas(data)).nodes;
+  assert.deepEqual([saved[1].width,saved[1].height],[400,200]);
+  assert.deepEqual([saved[2].width,saved[2].height],[300,200]);
+  for (const invalid of [{...node,width:0},{...image,file:'note.md'},{...image,height:-1}]) {
+    assert.throws(()=>readCanvas(JSON.stringify({nodes:[invalid]})));
+  }
+});
+
+test('isolates malformed cards and retains their connections across edits and reloads',()=>{
+  const bad = {...node,id:'bad',type:'unknown',extra:{field:42}};
+  const input = {...board,nodes:[node,bad,null,{...node,id:'valid'}],
+    edges:[...board.edges,{id:'link',fromNode:'bad',toNode:'valid'}]};
+  const data = readCanvas(JSON.stringify(input),{recoverEntries:true});
+  assert.deepEqual(data.nodes.map(n=>n.id),['a','valid']);
+  assert.deepEqual(data.edges,board.edges);
+  const saved = serializeCanvas({...data,nodes:[{...node,text:'Changed'},data.nodes[1]]});
+  assert.deepEqual(JSON.parse(saved),{...input,nodes:[{...node,text:'Changed'},...input.nodes.slice(1)]});
+  assert.deepEqual(JSON.parse(serializeCanvas(parseCanvas(saved))),JSON.parse(saved));
+});
+
 test('rejects unsafe editor inputs',()=>{
   for(const raw of ['{','{}','null','{"nodes":null}','{"nodes":[],"unknown":9007199254740993}',JSON.stringify({nodes:[node,node]}),
     JSON.stringify({nodes:[{...node,width:-1}]}),JSON.stringify({nodes:[{...node,type:'future'}]})]){

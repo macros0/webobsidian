@@ -20,7 +20,7 @@ export function createCanvasEmbed(target:string,origin:string,onOpen:(target:str
     ()=>onOpen(target,origin,kind),title.split('/').pop()?.replace(/\.canvas$/i,''),
     id?async signal=>{
       const {path,raw}=await read(signal);
-      const node=readCanvas(raw).nodes.find(n=>n.id===id);
+      const node=readCanvas(raw,{recoverEntries:true}).nodes.find(n=>n.id===id);
       const card=document.createElement('div');
       card.className='canvas-card-embed markdown-preview';
       card.dataset.embedSource=path;

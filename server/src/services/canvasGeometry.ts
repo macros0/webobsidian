@@ -1,4 +1,16 @@
 export type Side = 'top' | 'right' | 'bottom' | 'left';
+export const canvasImage = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
+export const defaultImageSize = {width:300, height:200};
+
+// Obsidian can persist an image before its dimensions are known.
+export function imageSizeFallback(node: {type?:unknown; file?:unknown; width:number; height:number}) {
+  if (node.type !== 'file' || typeof node.file !== 'string' || !canvasImage.test(node.file) ||
+      (node.width !== 0 && node.height !== 0)) return undefined;
+  return {
+    width: node.width === 0 ? defaultImageSize.width : node.width,
+    height: node.height === 0 ? defaultImageSize.height : node.height,
+  };
+}
 type Point = {x:number; y:number};
 type Box = Point & {width:number; height:number; styleAttributes?:Record<string,unknown>; type?:string};
 type Edge = {

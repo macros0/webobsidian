@@ -4162,6 +4162,10 @@ translation=Сначала выделите карточку или связь.
 original=Invalid JSON.
 translation=Ошибка синтаксиса JSON.
 
+[canvas.skippedCards]
+original=Cards hidden due to errors: {{count}}. Their data and connections are preserved.
+translation=Скрыто карточек с ошибками: {{count}}. Их данные и связи сохраняются.
+
 [canvas.schema]
 original=Invalid card, connection or document fields.
 translation=Проверьте поля карточек, связей и документа.

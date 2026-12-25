@@ -1,5 +1,5 @@
 /** JSON Canvas and Advanced JSON Canvas share the same node and edge arrays. */
-import {anchor as sideAnchor} from '../../../server/src/services/canvasGeometry';
+import {anchor as sideAnchor, imageSizeFallback} from '../../../server/src/services/canvasGeometry';
 export {sideAnchor};
 
 export type CanvasSide = 'top' | 'right' | 'bottom' | 'left';
@@ -7,7 +7,9 @@ export type CanvasEnd = 'none' | 'arrow';
 /** color = preset "1".."6" (Obsidian's palette) or a "#RRGGBB" hex string. */
 export type CanvasColor = string;
 
+const originalImageSize = Symbol('original image dimensions');
 interface NodeBase {
+  [originalImageSize]?: {id:string; width:number; height:number; displayWidth:number; displayHeight:number};
   styleAttributes?: Record<string, unknown>;
   dynamicHeight?: boolean;
   ratio?: number;
@@ -63,8 +65,12 @@ export interface CanvasEdge {
 }
 
 const omitted = Symbol('optional canvas arrays');
+const skipped = Symbol('unreadable canvas entries');
+type SkippedEntry = {index:number; value:unknown};
+type SkippedEntries = {nodes:SkippedEntry[]; edges:SkippedEntry[]};
 export interface CanvasData {
   [omitted]?:Set<string>;
+  [skipped]?:SkippedEntries;
   metadata?: {version?: string; startNode?: string; [key: string]: unknown};
   [key: string]: unknown;
   nodes: CanvasNode[];
@@ -76,7 +82,40 @@ export const EMPTY_CANVAS: CanvasData = { nodes: [], edges: [] };
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-export function readCanvas(raw: string): CanvasData {
+function validEntry(item: unknown, key:'nodes'|'edges', ids:Set<string>): item is Record<string,unknown> & {id:string} {
+  if (!isObject(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
+      ('styleAttributes' in item && !isObject(item.styleAttributes)) ||
+      ('color' in item && typeof item.color!=='string') ||
+      ('label' in item && typeof item.label!=='string')) return false;
+  if (key === 'edges') {
+    return typeof item.fromNode === 'string' && typeof item.toNode === 'string' &&
+      [item.fromSide,item.toSide].every(side => side === undefined ||
+        typeof side === 'string' && ['top','right','bottom','left'].includes(side));
+  }
+  if (typeof item.width !== 'number' || typeof item.height !== 'number' ||
+      ![item.x,item.y,item.width,item.height].every(Number.isFinite) ||
+      item.width < 0 || item.height < 0 ||
+      ('collapsed' in item && typeof item.collapsed!=='boolean') ||
+      ('ratio' in item && (typeof item.ratio!=='number' || item.ratio<=0))) return false;
+  const field = item.type === 'text' ? 'text' : item.type === 'file' ? 'file' : item.type === 'link' ? 'url' : null;
+  if (field ? typeof item[field] !== 'string' : item.type !== 'group') return false;
+  if (item.width === 0 || item.height === 0) {
+    const size = imageSizeFallback({type:item.type, file:item.file, width:item.width, height:item.height});
+    if (!size) return false;
+    Object.assign(item, {
+      [originalImageSize]: {id:item.id, width:item.width, height:item.height,
+        displayWidth:size.width, displayHeight:size.height},
+      ...size,
+    });
+  }
+  return true;
+}
+
+export function skippedCardCount(data:CanvasData) {
+  return data[skipped]?.nodes.length ?? 0;
+}
+
+export function readCanvas(raw: string, {recoverEntries = false} = {}): CanvasData {
   const doc = JSON.parse(raw.replace(/^\uFEFF/, ''));
   // Check arbitrary metadata iteratively so deeply nested extensions stay readable.
   const pending:unknown[]=[doc];
@@ -92,30 +131,26 @@ export function readCanvas(raw: string): CanvasData {
   if (!isObject(doc) || !['nodes','edges','metadata'].some(key => Object.hasOwn(doc,key)) ||
       ('metadata' in doc && !isObject(doc.metadata))) throw Error('Invalid canvas');
   const ids = new Set<string>();
+  const rejected:SkippedEntries = {nodes:[], edges:[]};
+  const hiddenIds = new Set<string>();
   for (const key of ['nodes','edges'] as const) {
     if (!(key in doc)) continue;
     const items = doc[key];
     if (!Array.isArray(items)) throw Error(key);
-    for (const item of items) {
-      if (!isObject(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
-          ('styleAttributes' in item && !isObject(item.styleAttributes))) throw Error(key);
-      ids.add(item.id);
-      if ('color' in item && typeof item.color!=='string') throw Error(key);
-      if (key === 'edges') {
-        if ('label' in item && typeof item.label!=='string') throw Error(key);
-        if (typeof item.fromNode !== 'string' || typeof item.toNode !== 'string' ||
-            [item.fromSide,item.toSide].some(side => side !== undefined && !['top','right','bottom','left'].includes(String(side)))) throw Error(key);
-        continue;
+    doc[key] = items.filter((item,index) => {
+      if (validEntry(item,key,ids) && !(key==='edges' &&
+          (hiddenIds.has(item.fromNode as string) || hiddenIds.has(item.toNode as string)))) {
+        ids.add(item.id);
+        if (key==='nodes') hiddenIds.delete(item.id);
+        return true;
       }
-      if (![item.x,item.y,item.width,item.height].every(Number.isFinite) ||
-          Number(item.width) <= 0 || Number(item.height) <= 0) throw Error(key);
-      if ('label' in item && typeof item.label!=='string') throw Error(key);
-      if ('collapsed' in item && typeof item.collapsed!=='boolean') throw Error(key);
-      if ('ratio' in item && (typeof item.ratio!=='number' || item.ratio<=0)) throw Error(key);
-      const field = item.type === 'text' ? 'text' : item.type === 'file' ? 'file' : item.type === 'link' ? 'url' : null;
-      if (field ? typeof item[field] !== 'string' : item.type !== 'group') throw Error(key);
-    }
+      if (!recoverEntries) throw Error(key);
+      rejected[key].push({index,value:item});
+      if (key==='nodes' && isObject(item) && typeof item.id==='string' && !ids.has(item.id)) hiddenIds.add(item.id);
+      return false;
+    });
   }
+  if (rejected.nodes.length || rejected.edges.length) Object.assign(doc,{[skipped]:rejected});
   // Preserve the absence of optional arrays, including after object spreads.
   const missing=new Set<string>();
   for (const key of ['nodes','edges']) {
@@ -127,13 +162,28 @@ export function readCanvas(raw: string): CanvasData {
 
 /** Read-only previews can safely fall back to an empty diagram. */
 export function parseCanvas(raw: string): CanvasData {
-  try { return readCanvas(raw); } catch { return { nodes: [], edges: [] }; }
+  try { return readCanvas(raw,{recoverEntries:true}); } catch { return { nodes: [], edges: [] }; }
 }
 
 export function serializeCanvas(data: CanvasData): string {
-  const result={...data};
+  const result:Record<string,unknown>={...data};
+  // Preserve the stored size until the user resizes this image or creates a copy.
+  if (data.nodes.some(node => node[originalImageSize])) {
+    result.nodes = data.nodes.map(node => {
+      const size = node[originalImageSize];
+      if (!size || node.id !== size.id || node.width !== size.displayWidth || node.height !== size.displayHeight) return node;
+      return {...node, width:size.width, height:size.height};
+    });
+  }
   for (const key of ['nodes','edges'] as const) {
-    if (!data[key]?.length && data[omitted]?.has(key)) delete (result as Partial<CanvasData>)[key];
+    // Keep hidden records at their original positions through edits, undo and redo.
+    const rejected = data[skipped]?.[key];
+    if (rejected?.length) {
+      const entries:unknown[] = [...(result[key] as unknown[])];
+      for (const {index,value} of rejected) entries.splice(index,0,value);
+      result[key] = entries;
+    }
+    if (!data[key]?.length && data[omitted]?.has(key)) delete result[key];
   }
   return JSON.stringify(result, null, '\t');
 }

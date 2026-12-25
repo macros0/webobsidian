@@ -158,6 +158,7 @@ export const catalog: Record<string,string> = {
   "canvas.expand-left": "Decrease card width",
   "canvas.select": "Select a card or connection first.",
   "canvas.json": "Invalid JSON.",
+  "canvas.skippedCards": "Cards hidden due to errors: {{count}}. Their data and connections are preserved.",
   "canvas.schema": "Invalid card, connection or document fields.",
   "canvas.invalid": "Canvas cannot be edited. Check the source below.",
   "canvas.source": "Canvas source",

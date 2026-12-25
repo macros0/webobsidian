@@ -17,7 +17,7 @@ import {neighbor,transformSelection,resizeInDirection,type CanvasCommand} from '
 import {projectGroups,withMembers} from '../../../server/src/services/canvasGroups';
 import {CanvasStyleMenu} from './CanvasStyleMenu';
 import {useCanvasSettings} from '../lib/canvasSettings';
-import {alignment, arrows, edgeAnchors, lineStyle, marker, outline, route} from '../../../server/src/services/canvasGeometry';
+import {alignment, arrows, canvasImage as IMG_RE, defaultImageSize, edgeAnchors, lineStyle, marker, outline, route} from '../../../server/src/services/canvasGeometry';
 import {t as uiText, useLanguage} from "../lib/i18n/runtime";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useStore, type ContextMenuItem } from '../lib/store';
@@ -26,7 +26,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import Icon from './Icon';
 import Preview from './Preview';
 import {
-  parseCanvas, readCanvas,
+  parseCanvas, readCanvas, skippedCardCount,
   serializeCanvas,
   PRESET_COLORS,
   nodesBBox,
@@ -48,8 +48,13 @@ type Sel = { nodes: Set<string>; edges: Set<string> };
 const EMPTY_SEL: Sel = { nodes: new Set(), edges: new Set() };
 type TextAlign = 'left' | 'center' | 'right';
 
+const MIN_ZOOM = 0.05;
+// Fitting a large board can go below the manual zoom limit. Keep the next
+// wheel or pinch gesture continuous at that scale.
+function zoomScale(current:number, factor:number) {
+  return Math.min(4, Math.max(Math.min(MIN_ZOOM,current), current * factor));
+}
 const SIDES: CanvasSide[] = ['top', 'right', 'bottom', 'left'];
-const IMG_RE = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 const MD_RE = /\.(md|markdown)$/i;
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 // Obsidian's object-snap distance is 15px at 100%; it grows as you zoom out.
@@ -71,6 +76,7 @@ function FileNodeBody({ file }: { file: string }) {
   const languageRevision = useLanguage().revision;
 
   const [md, setMd] = useState<string | null>(null);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   const isImg = IMG_RE.test(file);
   const isMd = MD_RE.test(file);
   useEffect(() => {
@@ -88,7 +94,9 @@ function FileNodeBody({ file }: { file: string }) {
   if (isImg) {
     return (
       <div className="canvas-file-img">
-        <img src={api.rawUrl(file)} alt={file} draggable={false} />
+        {failedImage === file
+          ? <div className="canvas-loading">{uiText('webobsidian.file-not-found-value0-603728', {value0:file})}</div>
+          : <img src={api.rawUrl(file)} alt={file} draggable={false} onError={()=>setFailedImage(file)} />}
       </div>
     );
   }
@@ -115,7 +123,7 @@ export default function CanvasView() {
   const raw = useStore(s => s.content);
   const path = useStore(s => s.activePath);
   const parsed = useMemo(() => {
-    try { return readCanvas(raw); }
+    try { return readCanvas(raw,{recoverEntries:true}); }
     catch (err) {return err instanceof SyntaxError ? 'json' : 'schema';}
   }, [raw]);
   if (typeof parsed === 'string') return <div className="canvas-invalid" role="alert">
@@ -386,7 +394,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         const dist = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1;
         const mx = (a[0].x + a[1].x) / 2 - r.left;
         const my = (a[0].y + a[1].y) / 2 - r.top;
-        const scale = Math.min(4, Math.max(0.1, start.scale * (dist / start.dist)));
+        const scale = zoomScale(start.scale, dist / start.dist);
 
         const zoom = reading && lockZoom ? start.scale : scale;
         const ratio=zoom/start.scale;
@@ -944,8 +952,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     ...(settings.dynamicHeight?{dynamicHeight:true}:{}),
   });
   const newFile = (file:string,cx:number,cy:number):CanvasNode => {
-    const width=IMG_RE.test(file)?300:settings.fileWidth;
-    const height=IMG_RE.test(file)?200:settings.fileHeight;
+    const {width,height}=IMG_RE.test(file)?defaultImageSize:{width:settings.fileWidth,height:settings.fileHeight};
     return {id:newId(),type:'file',file,x:place(cx-width/2),y:place(cy-height/2),width,height};
   };
   const addTextNode = (cx: number, cy: number) => {
@@ -1341,7 +1348,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const py = e.clientY - r.top;
     setView((v) => {
       const factor = Math.exp(-e.deltaY * 0.0015);
-      const scale = Math.min(4, Math.max(0.1, v.scale * factor));
+      const scale = zoomScale(v.scale, factor);
       const k = scale / v.scale;
       return { scale, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k };
     });
@@ -1351,7 +1358,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const r = vpRef.current!.getBoundingClientRect();
     const px = r.width / 2, py = r.height / 2;
     setView((v) => {
-      const scale = Math.min(4, Math.max(0.1, v.scale * factor));
+      const scale = zoomScale(v.scale, factor);
       const k = scale / v.scale;
       return { scale, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k };
     });
@@ -1364,11 +1371,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       setView({ tx: r.width / 2, ty: r.height / 2, scale: 1 });
       return;
     }
-    const pad = 80;
-    const scale = Math.max(0.1, Math.min((r.width - pad) / bb.width, (r.height - pad) / bb.height, 1));
-    const tx = r.width / 2 - (bb.x + bb.width / 2) * scale;
-    const ty = r.height / 2 - (bb.y + bb.height / 2) * scale;
-    setView({ tx, ty, scale });
+    zoomBounds(bb,80,1);
   };
 
   const resetZoom = () => {
@@ -1402,11 +1405,12 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   };
 
   const zoomToSelection = () => zoomBounds(selectionBBox());
-  const zoomBounds = (bb:Rect|null) => {
+  const zoomBounds = (bb:Rect|null,pad=120,maximum=2) => {
     const r = vpRef.current!.getBoundingClientRect();
     if (!bb) return;
-    const pad = 120;
-    const scale = Math.min(2, Math.max(0.1, Math.min((r.width - pad) / Math.max(bb.width, 1), (r.height - pad) / Math.max(bb.height, 1))));
+    const scale = Math.min(maximum,
+      Math.max(1,r.width-pad) / Math.max(bb.width,1),
+      Math.max(1,r.height-pad) / Math.max(bb.height,1));
     setView({
       scale,
       tx: r.width / 2 - (bb.x + bb.width / 2) * scale,
@@ -2318,6 +2322,9 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         </div>
       )}
 
+      {!presentation && skippedCardCount(data) > 0 && <div className="canvas-skipped" role="status">
+        {uiText('canvas.skippedCards',{count:skippedCardCount(data)})}
+      </div>}
       {properties && <CanvasProperties readonly={readonly} properties={(data.metadata?.frontmatter??{}) as Record<string,unknown>}
         close={()=>setProperties(false)} save={frontmatter=>commit({...data,metadata:{...data.metadata,version:data.metadata?.version??'1.0-1.0',frontmatter}})}/>}
       {search && <CanvasSearch data={data} show={showMatch} close={closeSearch}/>}
@@ -2366,7 +2373,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       {/* Zoom / control toolbar (bottom-left) */}
       {!presentation && <div className="canvas-toolbar canvas-toolbar-zoom" onPointerDown={(e) => e.stopPropagation()}>
         <button disabled={reading && lockZoom} title={uiText("commands.zoom-out")} onClick={() => zoomBy(1 / 1.2)}><Icon name="indent-decrease" size={16} /></button>
-        <button disabled={reading && lockZoom} title={uiText("webobsidian.reset-zoom-100-8e1bda")} className="canvas-zoom-pct" onClick={resetZoom}>{Math.round(view.scale * 100)}%</button>
+        <button disabled={reading && lockZoom} title={uiText("webobsidian.reset-zoom-100-8e1bda")} className="canvas-zoom-pct" onClick={resetZoom}>{view.scale<0.01?'<1%':Math.round(view.scale * 100)+'%'}</button>
         <button disabled={reading && lockZoom} title={uiText("commands.zoom-in")} onClick={() => zoomBy(1.2)}><Icon name="indent-increase" size={16} /></button>
         <span className="canvas-tb-sep" />
         <button title={uiText("plugins.canvas.action-zoom-to-fit")} onClick={zoomFit}><Icon name="graph" size={16} /></button>
