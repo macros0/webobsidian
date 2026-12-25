@@ -245,3 +245,82 @@ test('PDF pages retain their aspect ratios, order and pinned subpaths',()=>{
   assert.deepEqual(pages.map(n=>[pdfPage(n),pinned(n),n.ratio,n.y]),[[1,true,.75,40],[2,true,4/3,1300]]);
   assert.equal(pages[1].subpath,'#page=2&pinned=true');
 });
+
+import {activeStyles,appearanceOf,boardClasses,importAppearance,mergeAppearance,paletteColor,readAppearance} from '../src/lib/canvasAppearance';
+import {canvasApi,openCanvasChannel} from '../src/lib/canvasEvents';
+
+test('style rules respect board classes, reject unsafe keys and leave unknown extensions intact',()=>{
+  const data=readCanvas(JSON.stringify({...board,metadata:{frontmatter:{cssclasses:['project','x y','theme-dark','project',42]}}}));
+  const style={target:'node',key:'priority-level',value:'high',light:'#0055aa',dark:'#aaccff',label:'Priority',boardClass:'project',width:4};
+  const {customStyles}=readAppearance({customStyles:[style,{...style,key:'__proto__'},{...style,key:'shape'},{...style,key:'onClick',light:'url(bad.png)'}]});
+  const classes=boardClasses(data);
+  assert.deepEqual(classes,['project']);
+  const active=activeStyles(customStyles,classes,'node');
+  const item={...data.nodes[0],styleAttributes:{priorityLevel:'high',custom:['keep']}};
+  assert.deepEqual(appearanceOf(item,active,'light'),{color:'#0055aa',width:4,attributes:{'data-priority-level':'high'}});
+  assert.equal(appearanceOf(item,active,'dark').color,'#aaccff');
+  assert.equal(appearanceOf(item,activeStyles(customStyles,[],'node'),'dark').color,undefined);
+  assert.deepEqual(item.styleAttributes.custom,['keep']);
+});
+
+test('Advanced Canvas imports only supported styles, templates and numbered colors',()=>{
+  const settings=readAppearance({colors:['#112233','bad','#334455']});
+  const css=importAppearance(`/* @advanced-canvas-edge-style
+key: importance
+label: Importance
+options:
+  - value: null
+    label: Default
+  - value: urgent
+    label: Urgent
+*/
+body { --canvas-color-8: 30, 60, 90; --canvas-color-11: #abc123; --canvas-color-10: url(bad); }
+body { display: none; }`,true);
+  assert.deepEqual(css.colors,{8:'#1e3c5a',11:'#abc123'});
+  assert.deepEqual(css.styles,[{key:'importance',label:'Urgent',target:'edge',value:'urgent'}]);
+  const next=mergeAppearance(settings,css);
+  assert.deepEqual(next.colors,['#112233','#1e3c5a','#334455','','#abc123']);
+  assert.equal(paletteColor('9',next.colors),'#334455');
+  assert.equal(paletteColor('10',next.colors),undefined);
+  const json=importAppearance(JSON.stringify({
+    customNodeStyleAttributes:[{key:'status',options:[{label:'Ready',value:'ready'}]}],
+    nodeTemplates:[{type:'text',label:'Test',color:'11',styleAttributes:{shape:'diamond',status:'ready',unknown:'x',border:'bad'}}],
+  }),false);
+  assert.deepEqual(json.templates[0].styleAttributes,{shape:'diamond',status:'ready',textAlign:'left'});
+  assert.equal(json.templates[0].color,'11');
+  assert.throws(()=>importAppearance('body{position:fixed}',true));
+});
+
+test('canvas event handles are scoped to a board and vault, isolated from edits and released on dispose',()=>{
+  const client=canvasApi('scope',()=>true),other=canvasApi('other',()=>true);
+  const log:string[]=[];
+  let seen=0;
+  other.api.on('open',()=>{seen++;});
+  client.api.on('open',({board})=>{
+    log.push(board.path);
+    board.on('change',event=>log.push(event.reason+':'+event.nodes.updated.join()));
+    board.on('close',()=>log.push('close'));
+  });
+  const source=readCanvas(JSON.stringify(board));
+  const first=openCanvasChannel('scope','A.canvas',source);
+  const handle=client.api.getActive()!;
+  const views:number[]=[];
+  handle.on('viewport',({viewport})=>{views.push(viewport.scale);viewport.scale=0;});
+  first.viewport({tx:1,ty:2,scale:2});
+  first.viewport({tx:1,ty:2,scale:2});
+  assert.deepEqual(views,[2]);
+  assert.equal(handle.viewport()?.scale,2);
+  handle.snapshot()!.nodes[0].x=100;
+  assert.equal(source.nodes[0].x,0);
+  first.change({...source,nodes:[{...source.nodes[0],x:20}]},'edit');
+  const second=openCanvasChannel('scope','B.canvas',source);
+  assert.equal(handle.snapshot(),null);
+  assert.equal(handle.viewport(),null);
+  assert.throws(()=>handle.on('selection',()=>{}));
+  second.change({...source,nodes:[{...source.nodes[0],x:40}]},'undo');
+  client.dispose();
+  second.close();
+  assert.equal(seen,0);
+  assert.deepEqual(log,['A.canvas','edit:a','close','B.canvas','undo:a']);
+  other.dispose();
+});

@@ -4338,6 +4338,86 @@ translation=Расширить карточку вправо
 original=Extend card left
 translation=Расширить карточку влево
 
+[canvas.cssclasses]
+original=Canvas classes
+translation=Классы доски
+
+[canvas.boardClass]
+original=Canvas class
+translation=Класс доски
+
+[canvas.allBoards]
+original=All canvases
+translation=Все доски
+
+[canvas.customStyles]
+original=Custom styles
+translation=Пользовательские стили
+
+[canvas.newStyle]
+original=New style
+translation=Новый стиль
+
+[canvas.styleName]
+original=Style name
+translation=Название стиля
+
+[canvas.cardStyle]
+original=Card
+translation=Карточка
+
+[canvas.edgeStyle]
+original=Connection
+translation=Связь
+
+[canvas.strokeWidth]
+original=Line width
+translation=Толщина линии
+
+[canvas.defaultStyle]
+original=Default
+translation=По умолчанию
+
+[canvas.invalidStyle]
+original=Check the name, attribute, value, class and line width. The combination must be unique.
+translation=Проверьте название, атрибут, значение, класс и толщину линии. Сочетание должно быть уникальным.
+
+[canvas.palette]
+original=Palette
+translation=Палитра
+
+[canvas.paletteName]
+original=Palette name
+translation=Название палитры
+
+[canvas.copyPalette]
+original=Save a copy
+translation=Сохранить копию
+
+[canvas.defaultPalette]
+original=Default palette
+translation=Основная палитра
+
+[canvas.removePalette]
+original=Remove palette
+translation=Удалить палитру
+
+[canvas.addColor]
+original=Add color
+translation=Добавить цвет
+
+[canvas.importAppearance]
+original=Import Advanced Canvas settings (.json) or styles and colors (.css)
+translation=Импорт настроек Advanced Canvas (.json) или стилей и цветов (.css)
+
+[canvas.invalidImport]
+original=No supported styles, templates or colors found.
+translation=В файле нет поддерживаемых стилей, шаблонов или цветов.
+
+[canvas.applyImport]
+original=Import
+translation=Импортировать
+
 [canvas.portals]
 original=Canvas portals
 translation=Порталы между досками

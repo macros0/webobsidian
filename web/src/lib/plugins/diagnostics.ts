@@ -1,4 +1,4 @@
-export type FailureStage = 'catalog' | 'fetch' | 'compile' | 'instantiate' | 'onload' | 'unload' | 'processor' | 'command';
+export type FailureStage = 'catalog' | 'fetch' | 'compile' | 'instantiate' | 'onload' | 'unload' | 'processor' | 'command' | 'canvas';
 export type FailureKind = 'http' | 'csp' | 'syntax' | 'unsupported-module' | 'unsupported-api' | 'runtime';
 export interface PluginFailure {
     pluginId: string;

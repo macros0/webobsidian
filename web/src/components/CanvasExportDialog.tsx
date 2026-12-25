@@ -8,16 +8,17 @@ type Props = {
   selection:ExportSelection;
   selectedOnly:boolean;
   colors:string[];
+  customStyles:ExportOptions['customStyles'];
   path:string;
   close:()=>void;
 };
 
-export function CanvasExportDialog({data,selection,selectedOnly,colors,path,close}:Props) {
+export function CanvasExportDialog({data,selection,selectedOnly,colors,customStyles,path,close}:Props) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [selected,setSelected]=useState(selectedOnly);
   const [options,setOptions]=useState<ExportOptions>(()=>({
-    format:'png',scale:1,transparent:false,hideContent:false,logo:false,colors,
-    theme:document.querySelector('.theme-dark')?'dark':'light',
+    format:'png',scale:1,transparent:false,hideContent:false,logo:false,colors,customStyles,
+    theme:document.querySelector('.theme-dark,.theme-ctp-mocha,.theme-ctp-frappe,.theme-ctp-macchiato')?'dark':'light',
   }));
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');

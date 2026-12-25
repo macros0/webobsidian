@@ -4,6 +4,7 @@ import { getActiveEditor } from '../activeEditor';
 import { themedPopupHost } from '../theme';
 import { UnsupportedPluginApiError } from './diagnostics';
 import { registerPluginCommand, registerProcessor } from './registry';
+import {canvasApi} from '../canvasEvents';
 export class Events {
     private handlers = new Map<string, Set<Function>>();
     on(name: string, cb: Function, ctx?: unknown) { const fn = Object.assign((...args: unknown[]) => cb.apply(ctx, args), { original: cb }); let set = this.handlers.get(name); if (!set)
@@ -65,7 +66,7 @@ export interface RuntimeContext {
     vaultIdentity: string;
     draftScope: string;
     active(): boolean;
-    fail?: (error: unknown, stage: 'processor' | 'command') => void;
+    fail?: (error: unknown, stage: 'processor' | 'command' | 'canvas') => void;
 }
 export function createObsidianModule(context: RuntimeContext) {
     const check = () => { if (!context.active())
@@ -104,7 +105,9 @@ export function createObsidianModule(context: RuntimeContext) {
         getLeaf(): never { throw new UnsupportedPluginApiError('workspace.getLeaf'); }
         getActiveViewOfType(): never { throw new UnsupportedPluginApiError('workspace.getActiveViewOfType'); }
     }
+    const canvas=canvasApi(context.draftScope,context.active,error=>context.fail?.(error,'canvas'));
     class App {
+        canvas=canvas.api;
         vault = new Vault();
         workspace = new Workspace();
         metadataCache = new Proxy(new Events(), { get(target, key) { if (key in target)
@@ -212,7 +215,7 @@ export function createObsidianModule(context: RuntimeContext) {
         Object.defineProperty(module, name, { enumerable: true, get() { throw new UnsupportedPluginApiError(`obsidian.${name}`); } });
     return { app, module: new Proxy(module, { get(target, key) { if (typeof key === 'symbol')
                 return undefined; if (key in target)
-                return Reflect.get(target, key); throw new UnsupportedPluginApiError(`obsidian.${String(key)}`); } }), dispose() { unsubscribe(); window.removeEventListener('wo-fs', fsEvent); for (const modal of modals)
+                return Reflect.get(target, key); throw new UnsupportedPluginApiError(`obsidian.${String(key)}`); } }), dispose() { canvas.dispose(); unsubscribe(); window.removeEventListener('wo-fs', fsEvent); for (const modal of modals)
             try {
                 modal.close();
             }

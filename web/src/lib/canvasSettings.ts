@@ -1,12 +1,14 @@
 import {useEffect, useState} from 'react';
 import {loadDraftScope, isDraftScopeCurrent, draftScopeEpoch} from './store';
 
-export type Template = {name:string; styleAttributes:Record<string,unknown>; color?:string; dynamicHeight?:boolean};
+import {readAppearance,type Palette,type Template,type CanvasStyle} from './canvasAppearance';
+export type {Template} from './canvasAppearance';
 const defaults = {
   textWidth:250, textHeight:60, fileWidth:400, fileHeight:260,
   portals:true, pdfPages:true, presentations:true, directionalSlides:false, imageExport:true, fullscreen:true, autoLinks:false, detailZoom:20, groupTools:true, focusTools:true,
   grid:24, snap:false, dynamicHeight:false, styles:true, connections:true,
-  colors:[] as string[], templates:[] as Template[],
+  colors:[] as string[], templates:[] as Template[], customStyles:[] as CanvasStyle[],
+  palette:'',palettes:[] as Palette[],
 };
 export type CanvasSettings = typeof defaults;
 const changed = 'canvas-settings-change';
@@ -23,9 +25,7 @@ function read(key:string):CanvasSettings {
       if (typeof saved[field]==='boolean') config[field]=saved[field];
     }
     if(Number.isInteger(saved.detailZoom) && saved.detailZoom>=0 && saved.detailZoom<=100) config.detailZoom=saved.detailZoom;
-    if(Array.isArray(saved.colors)) config.colors=saved.colors.filter((v:unknown)=>typeof v==='string' && /^#[0-9a-f]{6}$/i.test(v));
-    if(Array.isArray(saved.templates)) config.templates=saved.templates.filter((v:Template)=>typeof v?.name==='string' && v.styleAttributes && typeof v.styleAttributes==='object');
-    return config;
+    return {...config,...readAppearance(saved)};
   } catch {return defaults;}
 }
 
@@ -64,7 +64,10 @@ export function useCanvasSettings() {
   function update(patch:Partial<CanvasSettings>) {
     if(!scope || !isDraftScopeCurrent(scope,draftScopeEpoch())) return;
     try {
-      localStorage.setItem('canvas:'+scope,JSON.stringify({...settings,...patch}));
+      const key='canvas:'+scope;
+      const next={...read(key),...patch};
+      if(patch.colors && next.palette)next.palettes=next.palettes.map(p=>p.name===next.palette?{...p,colors:patch.colors!}:p);
+      localStorage.setItem(key,JSON.stringify(next));
       setFailed(false);
       window.dispatchEvent(new Event(changed));
     } catch {setFailed(true);}

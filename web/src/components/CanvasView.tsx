@@ -1,3 +1,5 @@
+import {openCanvasChannel} from '../lib/canvasEvents';
+import {activeStyles,appearanceOf,boardClasses,paletteColor} from '../lib/canvasAppearance';
 import {CanvasPortal} from './CanvasPortal';
 import {CanvasPdfPage} from './CanvasPdfPage';
 import {CanvasExtractDialog} from './CanvasExtractDialog';
@@ -26,7 +28,6 @@ import Preview from './Preview';
 import {
   parseCanvas, readCanvas,
   serializeCanvas,
-  resolveColor,
   PRESET_COLORS,
   nodesBBox,
   sideAnchor,
@@ -137,6 +138,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const isMobile = useIsMobile();
 
   const [data, setData] = useState<CanvasData>(documentData);
+  const channel=useRef<ReturnType<typeof openCanvasChannel>>();
   const [view, setView] = useState({ tx: 60, ty: 60, scale: 1 });
   const [sel, setSel] = useState<Sel>(EMPTY_SEL);
   const [editingNode, setEditingNode] = useState<string | null>(null);
@@ -285,6 +287,15 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   };
 
+  useLayoutEffect(()=>{
+    if(!activePath||!scope)return;
+    const board=openCanvasChannel(scope,activePath,dataRef.current,viewRef.current);
+    channel.current=board;
+    return ()=>{board.close();channel.current=undefined;};
+  },[activePath,scope]);
+  useEffect(()=>{channel.current?.select(sel.nodes,sel.edges);},[sel,scope]);
+  useEffect(()=>{channel.current?.viewport(view);},[view,scope]);
+
   // Adopt external content (file switch / remote update) we didn't write ourselves.
   useEffect(() => {
     if (storeContent !== lastWritten.current) {
@@ -301,6 +312,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       undoStack.current = [];
       redoStack.current = [];
       setData(documentData);
+      channel.current?.change(documentData,'external');
       lastWritten.current = storeContent;
       setSel(EMPTY_SEL);
       setEditingNode(null);
@@ -420,13 +432,14 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   // Apply a canvas state to the store (marks dirty) WITHOUT touching history.
   const applyData = useCallback(
-    (next: CanvasData,stored=false) => {
+    (next: CanvasData,reason:'edit'|'extract'|'undo'|'redo'|'pdf'='edit') => {
       dataRef.current = next;
       setData(next);
       const s = serializeCanvas(next);
       lastWritten.current = s;
-      if(stored)useStore.setState({content:s,dirty:false});
+      if(reason==='extract')useStore.setState({content:s,dirty:false});
       else setContent(s);
+      channel.current?.change(next,reason);
     },
     [setContent, languageRevision],
   );
@@ -447,7 +460,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       if (undoStack.current.length > 200) undoStack.current.shift();
       redoStack.current = [];
       setHistV((v) => v + 1);
-      applyData(next,mode==='saved');
+      applyData(next,mode==='saved'?'extract':mode);
     },
     [applyData, languageRevision],
   );
@@ -455,7 +468,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const undo = useCallback(() => {
     if (blocked.current || !undoStack.current.length) return;
     redoStack.current.push(serializeCanvas(dataRef.current));
-    applyData(parseCanvas(undoStack.current.pop()!));
+    applyData(parseCanvas(undoStack.current.pop()!),'undo');
     setSel(EMPTY_SEL);
     setEditingNode(null);
     setEditingEdge(null);
@@ -465,7 +478,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
   const redo = useCallback(() => {
     if (blocked.current || !redoStack.current.length) return;
     undoStack.current.push(serializeCanvas(dataRef.current));
-    applyData(parseCanvas(redoStack.current.pop()!));
+    applyData(parseCanvas(redoStack.current.pop()!),'redo');
     setSel(EMPTY_SEL);
     setEditingNode(null);
     setEditingEdge(null);
@@ -685,6 +698,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     const colorSub: ContextMenuItem[] = [
       { get label() {return uiText("webobsidian.default-808d7d");}, onClick: () => setColor(undefined) },
       ...Object.keys(PRESET_COLORS).map((k) => ({ label: colorNames[k] ?? uiText("webobsidian.color-value0-e68c76", {value0: k}), onClick: () => setColor(k) })),
+      ...settings.colors.flatMap((color,i)=>color?[{label:(i+7)+' · '+color,onClick:()=>setColor(String(i+7))}]:[]),
     ];
     const items: ContextMenuItem[] = [
       {label:uiText('canvas.copyCard'),icon:'link',onClick:()=>copyCard(node.id)},
@@ -1431,7 +1445,16 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     backgroundPosition: `${view.tx}px ${view.ty}px`,
   };
 
-  const colorFor = (color?:string)=>resolveColor(color) ?? settings.colors[Number(color)-7];
+  const classes=useMemo(()=>boardClasses(data),[data.metadata]);
+  const nodeStyles=useMemo(()=>activeStyles(settings.customStyles,classes,'node'),[settings.customStyles,classes]);
+  const edgeStyles=useMemo(()=>activeStyles(settings.customStyles,classes,'edge'),[settings.customStyles,classes]);
+  const theme=useStore(state=>state.theme);
+  const dark=['theme-dark','theme-ctp-mocha','theme-ctp-frappe','theme-ctp-macchiato'].includes(theme);
+  const colorFor=(color?:string)=>paletteColor(color,settings.colors);
+  const nodeAppearance=(node:CanvasNode)=>{
+    const style=appearanceOf(node,nodeStyles,dark?'dark':'light');
+    return {...style,color:style.color??colorFor(node.color)};
+  };
   const nodeById=useMemo(()=>new Map([...visible.nodes,...scene.nodes].map(n=>[n.id,n])),[visible.nodes,scene.nodes]);
   const displayEdges=useMemo(()=>{
     const projected=(settings.portals?visible.nodes.filter(isPortal):[]).flatMap(portalEdges).map(edge=>{
@@ -1474,7 +1497,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
     });
     if(edges.length) setSel({nodes:new Set(),edges:new Set(edges.map(e=>e.id))});
   };
-  const canStyle = sel.nodes.size ? !sel.edges.size && (settings.connections || settings.styles && selectedNodes.every(n=>n.type!=='group')) : settings.connections;
+  const canStyle = sel.nodes.size ? !sel.edges.size && (settings.connections || settings.styles) : settings.connections;
   useEffect(()=>{setShowStyle(false);setShowColors(false);setShowDir(false);},[sel]);
 
   const createGroup = () => {
@@ -1851,6 +1874,11 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       const group=selectedNodes.find(n=>n.type==='group');
       return group?toggleGroup(group.id):notify(uiText('canvas.selectGroup'));
     }
+    if(action==='palette'){
+      if(!sel.nodes.size&&!sel.edges.size)return notify(uiText('canvas.select'));
+      setShowStyle(false);setShowDir(false);setShowColors(true);
+      return;
+    }
     if(action==='style') {
       if(!canStyle || !sel.nodes.size && !sel.edges.size) return notify(uiText('canvas.select'));
       setShowColors(false);setShowDir(false);setShowStyle(true);
@@ -1913,7 +1941,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
 
   return (
     <div
-      className={`canvas-view ${presentation?'canvas-presenting':''} ${focused?'canvas-focus':''} ${readonly?'canvas-readonly':''}`}
+      className={`canvas-view ${classes.join(' ')} ${presentation?'canvas-presenting':''} ${focused?'canvas-focus':''} ${readonly?'canvas-readonly':''}`}
       ref={vpRef}
       style={gridStyle}
       onPointerDown={onViewportPointerDown}
@@ -1929,13 +1957,15 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       <div className="canvas-world" style={worldStyle}>
         {/* Group nodes (behind everything) */}
         {visible.nodes.filter((n) => n.type === 'group').map((n) => {
-          const col = colorFor(n.color);
+          const appearance=nodeAppearance(n);
+          const col=appearance.color;
           return (
             <div
               key={n.id}
+              {...appearance.attributes}
               data-start={settings.presentations && !presentation && data.metadata?.startNode===n.id || undefined}
               className={`canvas-node canvas-group ${n.type==='group' && n.collapsed?'canvas-collapsed':''} ${sel.nodes.has(n.id) ? 'selected' : ''}`}
-              style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--c': col ?? 'var(--text-faint)' } as React.CSSProperties}
+              style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--c': col ?? 'var(--text-faint)',borderWidth:appearance.width } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
               onPointerEnter={() => setHoverNode(n.id)}
               onPointerLeave={() => setHoverNode((h) => (h === n.id ? null : h))}
@@ -1986,7 +2016,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
             const {arrow,dash} = lineStyle(edge);
             const markerId = arrow==='triangle'?'cv-arrow':`cv-${arrow}`;
             const highlighted = settings.connections && (sel.nodes.has(portalOwner(a.id)??a.id) || sel.nodes.has(portalOwner(b.id)??b.id));
-            const col = colorFor(edge.color) ?? 'var(--canvas-edge, #888)';
+            const appearance=appearanceOf(edge,edgeStyles,dark?'dark':'light');
+            const col=appearance.color??colorFor(edge.color)??'var(--canvas-edge, #888)';
             const selected = sel.edges.has(edge.id);
             return (
               <g key={edge.id} className={highlighted||selected?'canvas-connected':''} style={{ color: col }}>
@@ -2009,12 +2040,13 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                   }}
                 />
                 <path
+                  {...appearance.attributes}
                   className={`canvas-edge ${selected ? 'selected' : ''}`}
                   d={d}
                   fill="none"
                   stroke={col}
                   strokeDasharray={dash}
-                  strokeWidth={(selected || highlighted ? 3 : 2) / view.scale}
+                  strokeWidth={((appearance.width??2)+(selected||highlighted?1:0))/view.scale}
                   markerEnd={(edge.toEnd ?? 'arrow') === 'arrow' ? `url(#${markerId})` : undefined}
                   markerStart={edge.fromEnd === 'arrow' ? `url(#${markerId})` : undefined}
                 />
@@ -2097,7 +2129,8 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
         {visible.nodes.filter(n=>n.type!=='group').sort((a,b)=>(a.zIndex??Infinity)-(b.zIndex??Infinity)).map((n) => {
           const form=outline(n);
           const shaped=form.shape!=='rectangle'||form.border!=='solid';
-          const col = colorFor(n.color);
+          const appearance=nodeAppearance(n);
+          const col=appearance.color;
           const selected = sel.nodes.has(n.id);
           // While dragging a connection, reveal anchors on EVERY node (like Obsidian's
           // is-connecting mode) so you can aim at a specific anchor on the target.
@@ -2106,9 +2139,10 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
           return (
             <div
               key={n.id}
+              {...appearance.attributes}
               data-start={settings.presentations && !presentation && data.metadata?.startNode===n.id || undefined}
               className={`canvas-node canvas-${n.type} ${settings.portals && isPortal(n)?'canvas-portal':''} ${isPdf(n) && pinned(n)?'canvas-pdf-pinned':''} ${selected ? 'selected' : ''} ${shaped?`canvas-shaped canvas-shape-${form.shape} canvas-border-${form.border}`:''}`}
-              style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--canvas-node-height': `${n.height}px`, ...(col ? ({ '--c': col, borderColor: col } as React.CSSProperties) : {}) } as React.CSSProperties}
+              style={{ left: n.x, top: n.y, width: n.width, height: n.height, '--canvas-node-height': `${n.height}px`, '--canvas-style-width':appearance.width?appearance.width+'px':undefined,borderWidth:appearance.width, ...(col ? ({ '--c': col, borderColor: col } as React.CSSProperties) : {}) } as React.CSSProperties}
               onPointerDown={(e) => beginNodeDrag(e, n.id)}
               onPointerEnter={() => setHoverNode(n.id)}
               onPointerLeave={() => setHoverNode((h) => (h === n.id ? null : h))}
@@ -2262,7 +2296,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
             )}
           </div>
           {showStyle && canStyle && <CanvasStyleMenu
-            nodes={selectedNodes} edges={selectedEdges} selectEdges={selectEdges}
+            nodes={selectedNodes} edges={selectedEdges} selectEdges={selectEdges} classes={classes}
             changeNodes={fn=>updateNodes(n=>sel.nodes.has(n.id)?fn(n):n)}
             changeEdges={fn=>commit(changeEdges(data,e=>sel.edges.has(e.id)?fn(e):e))}
           />}
@@ -2273,13 +2307,13 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
                 title={uiText("webobsidian.default-color-60ea2b")}
                 onClick={() => setColor(undefined)}
               />
-              {Object.entries({...PRESET_COLORS,...Object.fromEntries(settings.colors.map((c,i)=>[i+7,c]))}).map(([k, hex]) => (
+              {Object.entries({...PRESET_COLORS,...Object.fromEntries(settings.colors.flatMap((c,i)=>c?[[i+7,c]]:[]))}).map(([k, hex]) => (
                 <button
                   key={k}
                   className={`canvas-swatch ${selColor === k ? 'selected' : ''}`}
                   style={{ background: hex }}
-                  title={uiText("webobsidian.color-value0-e68c76", {value0: k})}
-                  onClick={() => setColor(Number(k)>6?hex:k)}
+                  title={uiText("webobsidian.color-value0-e68c76", {value0: k})+' · '+hex}
+                  onClick={() => setColor(k)}
                 />
               ))}
               <label className={`canvas-swatch canvas-swatch-custom ${isCustomColor ? 'selected' : ''}`} title={uiText("webobsidian.custom-color-856257")}>
@@ -2304,7 +2338,7 @@ function CanvasEditor({documentData}:{documentData:CanvasData}) {
       {extracting && activePath && <CanvasExtractDialog source={activePath} submit={extract}
         close={()=>setExtracting(false)} open={path=>{setExtracting(false);openBoard(path);}}/>}
       {exporting && <CanvasExportDialog data={data} path={activePath??''} selection={sel}
-        colors={settings.colors} selectedOnly={exporting==='selection'} close={()=>setExporting(null)}/>}
+        colors={settings.colors} customStyles={settings.customStyles} selectedOnly={exporting==='selection'} close={()=>setExporting(null)}/>}
       {!presentation && <div className="canvas-toolbar canvas-modes" onPointerDown={e=>e.stopPropagation()}>
         {settings.portals && parent && <button title={uiText('canvas.parentBoard')} onClick={()=>openBoard(parent.file,parent.node)}>
           <Icon name="arrow-left" size={16}/>

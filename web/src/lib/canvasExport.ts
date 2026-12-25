@@ -1,13 +1,14 @@
 import {api} from './api';
 import {gemIcon} from '../components/Icon';
-import {type CanvasData,type CanvasNode,type Rect,resolveColor} from './canvas';
+import {type CanvasData,type CanvasNode,type Rect} from './canvas';
+import {activeStyles,appearanceOf,boardClasses,paletteColor,type CanvasStyle} from './canvasAppearance';
 import {projectGroups,withMembers} from '../../../server/src/services/canvasGroups';
 import {alignment,lineStyle,marker,outline,route} from '../../../server/src/services/canvasGeometry';
 import {renderMarkdown} from './markdown';
 
 export type ExportOptions = {
   format:'svg'|'png'; scale:number; transparent:boolean; hideContent:boolean; logo:boolean;
-  theme:'light'|'dark'; colors:string[];
+  theme:'light'|'dark'; colors:string[]; customStyles?:CanvasStyle[];
 };
 export type ExportSelection = {nodes:Set<string>;edges:Set<string>};
 
@@ -133,7 +134,10 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
   const dark=options.theme==='dark';
   const bg=dark?'#202124':'#ffffff',ink=dark?'#f1f3f5':'#202124';
   const line=dark?'#b4b8bf':'#656970';
-  const color=(value?:string)=>resolveColor(value)??options.colors[Number(value)-7]??line;
+  const classes=boardClasses(data);
+  const nodeStyles=activeStyles(options.customStyles??[],classes,'node');
+  const edgeStyles=activeStyles(options.customStyles??[],classes,'edge');
+  const color=(value?:string)=>paletteColor(value,options.colors);
   const measure=document.createElement('canvas').getContext('2d')!;
   const svg=element('svg',{'font-family':'Arial, sans-serif'});
   const defs=element('defs'),world=element('g');
@@ -149,12 +153,14 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
     const layer=element('g',{transform:`translate(${x} ${y})`});
     (group?groups:cards).append(layer);
     const form=outline(node);
-    const stroke=color(node.color);
+    const style=appearanceOf(node,nodeStyles,options.theme);
+    const tint=style.color??color(node.color);
+    const stroke=tint??line;
     if(form.border!=='invisible') {
-      const shape=element('path',{d:form.path,fill:group?'none':bg,stroke,'stroke-width':node.color?3:1.6});
+      const shape=element('path',{d:form.path,fill:group?'none':bg,stroke,'stroke-width':style.width??(tint?3:1.6)});
       if(form.dash)shape.setAttribute('stroke-dasharray',form.dash);
       layer.append(shape);
-      if(node.color)layer.append(element('path',{d:form.path,fill:stroke,'fill-opacity':.1}));
+      if(tint)layer.append(element('path',{d:form.path,fill:stroke,'fill-opacity':.1}));
       if(form.detail)layer.append(element('path',{d:form.detail,fill:'none',stroke,'stroke-width':2}));
     }
     if(options.hideContent)continue;
@@ -183,8 +189,9 @@ export async function exportCanvas(data:CanvasData,options:ExportOptions,selecti
     const a=byId.get(edge.fromNode),b=byId.get(edge.toNode);
     if(!a||!b)continue;
     const {d,mid}=route(edge,a,b,nodes);
-    const stroke=color(edge.color);
-    const path=element('path',{d,fill:'none',stroke,'stroke-width':2});
+    const style=appearanceOf(edge,edgeStyles,options.theme);
+    const stroke=style.color??color(edge.color)??line;
+    const path=element('path',{d,fill:'none',stroke,'stroke-width':style.width??2});
     const {dash,arrow}=lineStyle(edge);
     if(dash)path.setAttribute('stroke-dasharray',dash);
     if(edge.fromEnd==='arrow'||edge.toEnd!=='none') {

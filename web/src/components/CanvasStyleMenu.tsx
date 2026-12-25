@@ -1,10 +1,13 @@
 import {useState} from 'react';
+import {CanvasAppearancePanel} from './CanvasAppearancePanel';
+import {activeStyles,knownAttributes,styleId} from '../lib/canvasAppearance';
 import {t} from '../lib/i18n/runtime';
 import {useCanvasSettings, type Template} from '../lib/canvasSettings';
 import {type CanvasNode, type CanvasEdge} from '../lib/canvas';
 import {alignment, arrows, borders, choice, lines, methods, shapes} from '../../../server/src/services/canvasGeometry';
 
 type Props = {
+  classes:string[];
   nodes:CanvasNode[];
   edges:CanvasEdge[];
   changeNodes:(fn:(node:CanvasNode)=>CanvasNode)=>void;
@@ -12,7 +15,7 @@ type Props = {
   selectEdges:(direction:'incoming'|'outgoing'|'both')=>void;
 };
 
-export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges}:Props) {
+export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges,classes}:Props) {
   const {settings,update,failed,ready}=useCanvasSettings();
   const [name,setName]=useState('');
   const node=nodes[0], edge=edges[0];
@@ -37,7 +40,15 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
       </select>
     </label>;
   }
+  const target=node?'node':'edge';
+  const styles=activeStyles(settings.customStyles,classes,target)
+    .filter(style=>!style.nodeTypes||nodes.every(n=>style.nodeTypes!.includes(n.type)));
+  const templates=settings.templates.filter(tpl=>(tpl.target??'node')===target && (!tpl.nodeType||nodes.every(n=>n.type===tpl.nodeType)));
   function applyTemplate(template:Template) {
+    if(edge) {
+      changeEdges(e=>({...e,color:template.color,styleAttributes:{...e.styleAttributes,...template.styleAttributes}}));
+      return;
+    }
     changeNodes(n=>({
       ...n, color:template.color,
       styleAttributes:{...n.styleAttributes,...template.styleAttributes},
@@ -45,16 +56,23 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
     }));
   }
   function saveTemplate() {
+    const item=node??edge;
     const template:Template={
-      name:name.trim(),color:node.color,dynamicHeight:node.dynamicHeight,
-      styleAttributes:{
-        shape:choice(shapes,node.styleAttributes?.shape),
-        border:choice(borders,node.styleAttributes?.border),
-        textAlign:alignment(node),
-      },
+      name:name.trim(),color:item.color,target,styleAttributes:knownAttributes(item,styles),
+      ...(node?{dynamicHeight:node.dynamicHeight}:{}),
     };
     update({templates:[...settings.templates,template]});
     setName('');
+  }
+  function setCustom(key:string,value:string) {
+    const updateStyle=(item:CanvasNode|CanvasEdge)=>{
+      const attrs={...item.styleAttributes};
+      if(value)attrs[key]=value;
+      else delete attrs[key];
+      return attrs;
+    };
+    if(node)changeNodes(n=>({...n,styleAttributes:updateStyle(n)}));
+    else changeEdges(e=>({...e,styleAttributes:updateStyle(e)}));
   }
   return <div className="canvas-style-panel">
     {node && cards && settings.styles && <>
@@ -65,14 +83,6 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
         onChange={e=>changeNodes(n=>({...n,dynamicHeight:e.target.checked,...(e.target.checked?{ratio:undefined}:{})}))}/></label>}
       <label>{label('ratio')}<input type="checkbox" checked={nodes.every(n=>!!n.ratio)}
         onChange={e=>changeNodes(n=>({...n,ratio:e.target.checked?n.width/n.height:undefined,...(e.target.checked && n.dynamicHeight?{dynamicHeight:false}:{})}))}/></label>
-      {settings.templates.map((template,i)=><div key={i} className="canvas-template">
-        <button onClick={()=>applyTemplate(template)}>{template.name}</button>
-        <button aria-label={t('webobsidian.remove-e96390')} onClick={()=>update({templates:settings.templates.filter((_,index)=>index!==i)})}>×</button>
-      </div>)}
-      {nodes.length===1 && <div className="canvas-template">
-        <input placeholder={label('template')} value={name} maxLength={60} onChange={e=>setName(e.target.value)}/>
-        <button disabled={!ready || !name.trim() || settings.templates.some(v=>v.name===name.trim())} onClick={saveTemplate}>{label('save')}</button>
-      </div>}
     </>}
     {edge && settings.connections && <>
       {options('path',lines)}
@@ -85,6 +95,28 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
         fromSide:e.toSide,toSide:e.fromSide,fromFloating:e.toFloating,toFloating:e.fromFloating,
       }))}>{label('reverse')}</button>
     </>}
+    {(node?settings.styles:settings.connections) && <>
+      {[...new Set(styles.map(style=>style.key))].map(key=>{
+        const values=styles.filter(style=>style.key===key);
+        const items=node?nodes:edges;
+        const current=items[0].styleAttributes?.[key];
+        const value=items.every(item=>item.styleAttributes?.[key]===current)&&values.some(s=>s.value===current)?String(current):'';
+        return <label key={key}>{key}
+          <select aria-label={key} value={value} onChange={event=>setCustom(key,event.target.value)}>
+            <option value="">{label('defaultStyle')}</option>
+            {values.map(style=><option key={styleId(style)} value={style.value}>{style.label}</option>)}
+          </select>
+        </label>;
+      })}
+      {templates.map(template=><div key={template.name} className="canvas-template">
+        <button onClick={()=>applyTemplate(template)}>{template.name}</button>
+        <button aria-label={t('webobsidian.remove-e96390')} onClick={()=>update({templates:settings.templates.filter(v=>v!==template)})}>×</button>
+      </div>)}
+      {nodes.length+edges.length===1 && <div className="canvas-template">
+        <input placeholder={label('template')} value={name} maxLength={60} onChange={e=>setName(e.target.value)}/>
+        <button disabled={!ready || !name.trim() || templates.some(v=>v.name===name.trim())} onClick={saveTemplate}>{label('save')}</button>
+      </div>}
+    </>}
     {node && settings.connections && (['incoming','outgoing','both'] as const).map(direction=>
       <button key={direction} onClick={()=>selectEdges(direction)}>{label(direction)}</button>)}
     {failed && <span role="alert">{label('storage')}</span>}
@@ -92,7 +124,7 @@ export function CanvasStyleMenu({nodes,edges,changeNodes,changeEdges,selectEdges
 }
 
 export function CanvasPreferences() {
-  const {settings,update,ready,failed}=useCanvasSettings();
+  const {settings,scope,update,ready,failed}=useCanvasSettings();
   return <div className="canvas-preferences">
     <h2>Canvas</h2>
     {failed && <span role="alert">{t('canvas.storage')}</span>}
@@ -114,11 +146,7 @@ export function CanvasPreferences() {
             else e.target.value=String(settings.detailZoom);
           }}/>
       </label>
-      <label>{t('canvas.colors')}<button onClick={()=>update({colors:[...settings.colors,'#549ace']})}>+</button></label>
-      {settings.colors.map((color,i)=><div key={i} className="canvas-template">
-        <input type="color" value={color} aria-label={t('canvas.colors')} onChange={e=>update({colors:settings.colors.map((c,j)=>i===j?e.target.value:c)})}/>
-        <button onClick={()=>update({colors:settings.colors.filter((_,j)=>i!==j)})}>×</button>
-      </div>)}
+      <CanvasAppearancePanel key={scope} settings={settings} update={update}/>
     </fieldset>
   </div>;
 }

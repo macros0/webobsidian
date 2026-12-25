@@ -4,7 +4,7 @@ import {withMembers} from '../../../server/src/services/canvasGroups';
 
 const directions = ['up','down','left','right'] as const;
 type Direction = typeof directions[number];
-const actions = ['portal','extract','pinPage','unpinPage','layoutPages','annotate','startPresentation','continuePresentation','endPresentation','previousSlide','nextSlide','addSlide','wrapSlide','setStart','exportImage','exportSelection','properties','copyCard','pullIncoming','pullOutgoing','syncEdges','find','focus','readonly','group','collapse','allEdges','incoming','outgoing','both','swap','flipX','flipY','fit','zoomSelection','style'] as const;
+const actions = ['portal','extract','pinPage','unpinPage','layoutPages','annotate','startPresentation','continuePresentation','endPresentation','previousSlide','nextSlide','addSlide','wrapSlide','setStart','exportImage','exportSelection','properties','copyCard','pullIncoming','pullOutgoing','syncEdges','find','focus','readonly','group','collapse','allEdges','incoming','outgoing','both','swap','flipX','flipY','fit','zoomSelection','style','palette'] as const;
 export type CanvasCommand = typeof actions[number] | `${'navigate'|'clone'|'expand'}-${Direction}`;
 
 export function canvasCommands() {

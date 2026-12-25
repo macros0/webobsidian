@@ -45,7 +45,7 @@ export function CanvasProperties({properties,save,close,readonly}:{
     <header>{t('canvas.properties')}<button type="button" title={t('canvas.close')} onClick={close}>×</button></header>
     <fieldset disabled={readonly}>
       {!readonly && <div className="canvas-property-actions">
-        {['tags','aliases'].filter(key=>!rows.some(row=>row.key===key)).map(key=>
+        {['tags','aliases','cssclasses'].filter(key=>!rows.some(row=>row.key===key)).map(key=>
           <button type="button" key={key} onClick={()=>setRows([...rows,{key,type:'list',value:'[]'}])}>
             {t('canvas.'+key)}
           </button>)}
