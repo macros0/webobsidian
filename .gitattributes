@@ -3,3 +3,10 @@
 # "Bin 1234 -> 5678 bytes" instead of a patch. (grep also skips them without -a.)
 *.ts diff
 *.tsx diff
+
+# The Windows agent release ID covers the exact bytes of its inputs.
+packages/codex-agent/*.mjs text eol=lf
+packages/codex-agent/*.ps1 text eol=lf
+packages/codex-agent/*.cs text eol=lf
+scripts/codex-stage0/queue-policy*.mjs text eol=lf
+.github/workflows/codex-agent.yml text eol=lf

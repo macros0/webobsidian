@@ -1,0 +1,60 @@
+name: Codex agent CI
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'packages/codex-agent/**'
+      - 'scripts/codex-stage0/queue-policy*.mjs'
+      - '.gitattributes'
+      - '.github/workflows/codex-agent.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/codex-agent/**'
+      - 'scripts/codex-stage0/queue-policy*.mjs'
+      - '.gitattributes'
+      - '.github/workflows/codex-agent.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows agent, queue and release
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            packages/codex-agent
+            scripts/codex-stage0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.3.0'
+
+      # Use the same Windows PowerShell as the installer. Fixtures are local
+      # to the runner. No service is registered and no real chat is opened.
+      - name: Compile both hosts and exercise the standalone release
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\packages\codex-agent\test-release.ps1 -Full
+
+      - name: Record the reproducible release ID
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $build = & .\packages\codex-agent\build-release.ps1
+          $hash = (Get-FileHash -LiteralPath (Join-Path $build.Root 'SHA256SUMS') -Algorithm SHA256).Hash
+          if ($hash -ne $build.Id) { throw 'Release checksum mismatch' }
+          "Agent release $($build.Id) ($($build.Files) files)" | Tee-Object -Variable summary
+          $summary | Out-File -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
