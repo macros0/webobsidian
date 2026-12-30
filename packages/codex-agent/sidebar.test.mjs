@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {configureSidebar,sidebarQueue} from './sidebar.mjs';
@@ -13,7 +13,8 @@ import {selectProject,projectChoices} from './folders.mjs';
 
 const a='thread-project-assignments',h='thread-project-membership-host-ids';
 function fixture(t,first=false,localFolder){
-  const home=mkdtempSync(path.join(tmpdir(),'wo-sidebar-'));
+  // TEMP may contain an 8.3 alias on hosted Windows. Desktop state requires a canonical path.
+  const home=mkdtempSync(path.join(realpathSync.native(tmpdir()),'wo-sidebar-'));
   t.after(()=>rmSync(home,{force:true,recursive:true}));
   const state=path.join(home,'device'),dir=path.dirname(state);
   const save=(file,v)=>writeFileSync(file,JSON.stringify(v));

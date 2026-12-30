@@ -257,12 +257,12 @@ test('a busy status file cannot interrupt recovery or overwrite a later status',
 test('service session shuts down on host EOF even when waiting for enrollment', {skip:process.platform!=='win32',timeout:15000},async t=>{
   const {spawn}=await import('node:child_process');
   const {fileURLToPath}=await import('node:url');
-  const {mkdtempSync,readFileSync,rmSync,existsSync}=await import('node:fs');
+  const {mkdtempSync,readFileSync,realpathSync,rmSync,existsSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {setTimeout:sleep}=await import('node:timers/promises');
   const {once}=await import('node:events');
   const path=await import('node:path');
-  const dir=mkdtempSync(path.join(tmpdir(),'wo-managed-'));
+  const dir=mkdtempSync(path.join(realpathSync.native(tmpdir()),'wo-managed-'));
   const status=path.join(dir,'supervisor-status.json');
   const child=spawn(process.execPath,[fileURLToPath(new URL('./supervisor.mjs',import.meta.url)),'run',dir,'--service'],
     {windowsHide:true,stdio:['pipe','ignore','ignore']});
